@@ -106,26 +106,26 @@ def _task_card(task: dict) -> Any:
 
     badge = None
     if is_overdue:
-        badge = ui.Badge(label="Overdue", color="red", dot=True, size="sm")
+        badge = ui.Badge(label="Overdue", color="red")
     elif prio >= 4:
-        badge = ui.Badge(label=prio_label, color="red", size="sm")
+        badge = ui.Badge(label=prio_label, color="red")
     elif prio == 3:
-        badge = ui.Badge(label=prio_label, color="amber", size="sm")
+        badge = ui.Badge(label=prio_label, color="amber")
     elif prio in (1, 2):
-        badge = ui.Badge(label=prio_label, color=prio_color, size="sm")
+        badge = ui.Badge(label=prio_label, color=prio_color)
     elif sub_total and not done:
         color = "green" if sub_done == sub_total else "blue"
-        badge = ui.Badge(label=f"{sub_done}/{sub_total}", color=color, size="sm")
+        badge = ui.Badge(label=f"{sub_done}/{sub_total}", color=color)
     elif not done and pct > 0:
-        badge = ui.Badge(label=f"{int(pct * 100)}%", color="blue", size="sm")
+        badge = ui.Badge(label=f"{int(pct * 100)}%", color="blue")
     elif done:
-        badge = ui.Badge(label="Done", color="green", size="sm")
+        badge = ui.Badge(label="Done", color="green")
 
     assignees = task.get("assignees") or []
     avatar = None
     if assignees:
         first = assignees[0].get("username", "?")
-        avatar = ui.Avatar(fallback=first[:1].upper(), size="sm")
+        avatar = ui.Avatar(fallback=first[:1].upper())
         if len(assignees) > 1:
             meta_parts.append(f"@{first} +{len(assignees) - 1}")
         else:
@@ -289,7 +289,6 @@ async def _render_smart_view(ctx, imperal_id: str, view: str) -> Any:
         body_children.append(ui.List(
             items=[_task_card(t) for t in top],
             searchable=True,
-            search_placeholder=f"Filter {title.lower()} tasks…",
             selectable=True,
             bulk_actions=[
                 {"label": "Delete", "icon": "Trash2", "action": ui.Call("delete_tasks")},
@@ -487,7 +486,6 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
                 bucket_body.append(ui.List(
                     items=[_task_card(t) for t in top],
                     searchable=len(top) > 5,
-                    search_placeholder=f"Search {btitle}…",
                     selectable=True,
                     bulk_actions=[
                         {"label": "Delete", "icon": "Trash2", "action": ui.Call("delete_tasks")},
@@ -524,7 +522,6 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
             {"id": "urgent", "label": f"Urgent ({urgent_count})", "content": _render_columns_for_filter("urgent")},
         ],
         default_tab=0,
-        overflow="scroll",
     )
 
     subtitle = proj_desc[:120] if proj_desc else f"{len(buckets)} columns · {open_count} open"
@@ -609,25 +606,37 @@ def _header(
         )
     )
 
-    return ui.Header(
-        text=label,
-        level=2,
-        subtitle=subtitle,
-        icon=icon,
-        badges=badges or None,
-        actions=actions,
+    title_row: list[Any] = [ui.Text(label, variant="heading")]
+    if members:
+        title_row.append(ui.Badge(
+            label=f"{len(members)} member" + ("s" if len(members) != 1 else ""),
+            color="blue",
+        ))
+    left_children: list[Any] = [ui.Stack(title_row, direction="h", gap=2, align="center", wrap=True)]
+    if subtitle:
+        left_children.append(ui.Text(subtitle, variant="caption"))
+
+    return ui.Stack(
+        [
+            ui.Stack(left_children, direction="v", gap=1),
+            ui.Stack(actions, direction="h", gap=1, wrap=True),
+        ],
+        direction="h",
+        justify="between",
+        align="center",
+        wrap=True,
     )
 
 
 # ─── Bucket management forms ───────────────────────────────────────────── #
 
 def _bucket_form_header(title: str, project_id: int, icon: str = "Columns") -> Any:
-    return ui.Header(
-        text=title,
-        level=2,
-        subtitle=f"Project #{project_id}",
-        icon=icon,
-        actions=[
+    return ui.Stack(
+        [
+            ui.Stack([
+                ui.Text(title, variant="heading"),
+                ui.Text(f"Project #{project_id}", variant="caption"),
+            ], direction="v", gap=1),
             ui.BackButton(
                 to="Board",
                 on_click=ui.Call(
@@ -639,6 +648,10 @@ def _bucket_form_header(title: str, project_id: int, icon: str = "Columns") -> A
                 ),
             ),
         ],
+        direction="h",
+        justify="between",
+        align="center",
+        wrap=True,
     )
 
 
@@ -652,12 +665,10 @@ def _render_new_bucket_form(project_id: int) -> Any:
                 submit_label="Create column",
                 defaults={"project_id": project_id},
                 children=[
-                    ui.Input(label="Column name", placeholder="e.g. In Review", param_name="title", required=True),
-                    ui.Input(
-                        label="WIP limit",
-                        placeholder="Max tasks (0 = no limit)",
-                        param_name="limit",
-                    ),
+                    ui.Text("Column name *", variant="caption"),
+                    ui.Input(placeholder="e.g. In Review", param_name="title"),
+                    ui.Text("WIP limit (0 = no limit)", variant="caption"),
+                    ui.Input(placeholder="Max tasks (0 = no limit)", param_name="limit"),
                 ],
             ),
         ),
@@ -678,12 +689,10 @@ def _render_edit_bucket_form(project_id: int, bucket_id: str, bucket_title: str)
                 submit_label="Save changes",
                 defaults={"project_id": project_id, "bucket_id": bid, "title": bucket_title},
                 children=[
-                    ui.Input(label="Column name", placeholder="New column name", param_name="title", required=True),
-                    ui.Input(
-                        label="WIP limit",
-                        placeholder="Max tasks (0 = no limit)",
-                        param_name="limit",
-                    ),
+                    ui.Text("Column name *", variant="caption"),
+                    ui.Input(placeholder="New column name", param_name="title"),
+                    ui.Text("WIP limit (0 = no limit)", variant="caption"),
+                    ui.Input(placeholder="Max tasks (0 = no limit)", param_name="limit"),
                 ],
             ),
         ),
@@ -703,7 +712,7 @@ def _render_confirm_delete_bucket(project_id: int, bucket_id: str, bucket_title:
                 f'Tasks currently in "{bucket_title}" will be moved to the default column. '
                 "This action cannot be undone."
             ),
-            variant="warn",
+            type="warning",
         ),
         ui.Card(
             title="Confirm deletion",

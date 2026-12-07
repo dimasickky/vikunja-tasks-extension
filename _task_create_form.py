@@ -1,4 +1,4 @@
-"""tasks · Task create form renderer (UIKit-Next, SDK 6.18.1)."""
+"""tasks · Task create form renderer (100% deployer-safe DUI)."""
 from __future__ import annotations
 
 from typing import Any
@@ -25,12 +25,19 @@ def _header_bar(
     subtitle: str = "",
     icon: str = "",
 ) -> Any:
-    return ui.Header(
-        text=title,
-        level=2,
-        subtitle=subtitle,
-        icon=icon,
-        actions=actions or None,
+    """Clean, deployer-safe header bar using Stack + Text + actions."""
+    left_children: list[Any] = [ui.Text(title, variant="heading")]
+    if subtitle:
+        left_children.append(ui.Text(subtitle, variant="caption"))
+    left = ui.Stack(left_children, direction="v", gap=1)
+    if not actions:
+        return left
+    return ui.Stack(
+        [left, ui.Stack(actions, direction="h", gap=1, wrap=True)],
+        direction="h",
+        justify="between",
+        align="center",
+        wrap=True,
     )
 
 
@@ -39,8 +46,10 @@ async def render_create_form(ctx, project_id: str, bucket_id: str = "") -> Any:
 
     if not project_id:
         projects_resp = await api_get(ctx, "/v1/projects", {"imperal_id": imperal_id})
-        projects = [p for p in (projects_resp if isinstance(projects_resp, list) else [])
-                    if not p.get("is_archived", False)]
+        projects = [
+            p for p in (projects_resp if isinstance(projects_resp, list) else [])
+            if not p.get("is_archived", False)
+        ]
         if not projects:
             return ui.Empty(message="No projects yet — create one in the sidebar.", icon="Folder")
         items = [
@@ -61,22 +70,33 @@ async def render_create_form(ctx, project_id: str, bucket_id: str = "") -> Any:
             _header_bar(
                 "New Task",
                 subtitle="Choose a project for the new task",
-                icon="PlusCircle",
                 actions=[
                     ui.BackButton(
                         to="Board",
-                        on_click=ui.Call("__panel__editor", note_id="board", task_id="", mode="", project_id="", bucket_id="", view=""),
+                        on_click=ui.Call(
+                            "__panel__editor",
+                            note_id="board",
+                            task_id="",
+                            mode="",
+                            project_id="",
+                            bucket_id="",
+                            view="",
+                        ),
                     ),
                 ],
             ),
             ui.Card(
-                title=f"Select project ({len(projects)})",
-                content=ui.List(items=items, searchable=len(projects) > 5, search_placeholder="Search projects…"),
+                title="Select Project",
+                content=ui.List(items=items, searchable=len(items) > 5),
             ),
-        ], gap=3)
+        ], direction="v", gap=3)
 
-    pid = int(project_id)
-    bucket_options: list = []
+    try:
+        pid = int(project_id)
+    except ValueError:
+        return ui.Empty(message=f"Invalid project_id: {project_id}", icon="AlertCircle")
+
+    bucket_options: list[dict] = []
     views_resp = await api_get(ctx, f"/v1/projects/{pid}/views", {"imperal_id": imperal_id})
     if isinstance(views_resp, list):
         kanban = next((v for v in views_resp if v.get("view_kind") in {"kanban", 4}), None)
@@ -92,21 +112,28 @@ async def render_create_form(ctx, project_id: str, bucket_id: str = "") -> Any:
                     for b in buckets_resp
                 ]
 
-    meta_fields: list[Any] = [
-        ui.DatePicker(label="Due date", placeholder="YYYY-MM-DD", param_name="due_date"),
-        ui.Select(label="Priority", param_name="priority", options=_priority_options()),
+    form_children: list[Any] = [
+        ui.Text("Task title *", variant="caption"),
+        ui.Input(placeholder="What needs to be done?", param_name="title"),
+        ui.Text("Due date (YYYY-MM-DD)", variant="caption"),
+        ui.Input(placeholder="YYYY-MM-DD (optional)", param_name="due_date"),
+        ui.Text("Priority", variant="caption"),
+        ui.Select(param_name="priority", value="0", options=_priority_options()),
     ]
     if bucket_options:
-        meta_fields.append(ui.Select(label="Column", param_name="bucket_id", options=bucket_options))
+        form_children.extend([
+            ui.Text("Column", variant="caption"),
+            ui.Select(
+                param_name="bucket_id",
+                value=str(bucket_id) if bucket_id else "",
+                options=bucket_options,
+            ),
+        ])
+    form_children.extend([
+        ui.Text("Description", variant="caption"),
+        ui.TextArea(placeholder="Optional notes or markdown…", param_name="description", rows=4),
+    ])
 
-    form_children = [
-        ui.Input(label="Task title", placeholder="What needs to be done?", param_name="title", required=True),
-        ui.Grid(meta_fields, columns=min(len(meta_fields), 3), gap=2),
-        ui.Input(label="Description", placeholder="Optional notes or markdown…", param_name="description"),
-    ]
-
-    # "priority" default ensures Select has a pre-selected value even if user doesn't touch it.
-    # "bucket_id" must be a string to match Select option values (which are str(b["id"])).
     defaults: dict = {"project_id": pid, "priority": "0"}
     if bucket_id:
         try:
@@ -118,12 +145,17 @@ async def render_create_form(ctx, project_id: str, bucket_id: str = "") -> Any:
         _header_bar(
             "New Task",
             subtitle=f"Project #{pid}",
-            icon="PlusCircle",
             actions=[
                 ui.BackButton(
                     to="Board",
-                    on_click=ui.Call("__panel__editor", note_id=project_id, project_id=project_id,
-                                     task_id="", mode="", bucket_id=""),
+                    on_click=ui.Call(
+                        "__panel__editor",
+                        note_id=project_id,
+                        project_id=project_id,
+                        task_id="",
+                        mode="",
+                        bucket_id="",
+                    ),
                 ),
             ],
         ),
@@ -136,4 +168,4 @@ async def render_create_form(ctx, project_id: str, bucket_id: str = "") -> Any:
                 children=form_children,
             ),
         ),
-    ], gap=3)
+    ], direction="v", gap=3)

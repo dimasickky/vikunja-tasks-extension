@@ -37,7 +37,7 @@ def _priority_badge(prio: int) -> Any | None:
     if prio not in mapping:
         return None
     label, color = mapping[prio]
-    return ui.Badge(label=label, color=color, size="sm")
+    return ui.Badge(label=label, color=color)
 
 
 async def render_task_detail(
@@ -157,8 +157,6 @@ def _render_edit_form(
         ui.Badge(
             label="Completed" if done else ("Overdue" if is_overdue else "Open"),
             color="green" if done else ("red" if is_overdue else "blue"),
-            dot=True,
-            size="sm",
         ),
     ]
     prio_badge = _priority_badge(prio)
@@ -168,11 +166,10 @@ def _render_edit_form(
         meta_badges.append(ui.Badge(
             label=f"Due {due}",
             color="red" if is_overdue else "gray",
-            size="sm",
         ))
     for lbl in labels[:5]:
         if lbl.get("title"):
-            meta_badges.append(ui.Badge(label=lbl["title"], color="purple", size="sm"))
+            meta_badges.append(ui.Badge(label=lbl["title"], color="purple"))
 
     # ── Core Details Form ────────────────────────────────────────────
     edit_form = ui.Form(
@@ -180,11 +177,12 @@ def _render_edit_form(
         submit_label="Save changes",
         defaults={"task_id": str(tid), "title": title, "due_date": due, "priority": str(prio)},
         children=[
-            ui.Input(label="Title", placeholder="Task title", param_name="title", required=True),
-            ui.Grid([
-                ui.DatePicker(label="Due date", placeholder="YYYY-MM-DD", param_name="due_date"),
-                ui.Select(label="Priority", param_name="priority", options=_priority_options()),
-            ], columns=2, gap=2),
+            ui.Text("Title *", variant="caption"),
+            ui.Input(placeholder="Task title", param_name="title"),
+            ui.Text("Due date (YYYY-MM-DD)", variant="caption"),
+            ui.Input(placeholder="YYYY-MM-DD", param_name="due_date"),
+            ui.Text("Priority", variant="caption"),
+            ui.Select(param_name="priority", options=_priority_options()),
         ],
     )
 
@@ -316,7 +314,10 @@ def _render_edit_form(
                 action="create_subtask",
                 submit_label="Add subtask",
                 defaults={"parent_task_id": str(tid)},
-                children=[ui.Input(label="New subtask", placeholder="Subtask title…", param_name="title", required=True)],
+                children=[
+                    ui.Text("New subtask", variant="caption"),
+                    ui.Input(placeholder="Subtask title…", param_name="title"),
+                ],
             ),
         ], gap=2),
     )
@@ -347,7 +348,10 @@ def _render_edit_form(
                 action="add_comment",
                 submit_label="Post comment",
                 defaults={"task_id": str(tid)},
-                children=[ui.Input(label="Comment", placeholder="Write a comment…", param_name="comment", required=True)],
+                children=[
+                    ui.Text("Comment", variant="caption"),
+                    ui.Input(placeholder="Write a comment…", param_name="comment"),
+                ],
             ),
             ui.Divider(),
             ui.Text(
@@ -368,7 +372,7 @@ def _render_edit_form(
     labels_card = _labels_section(tid, labels, all_labels or [])
     attachments_card = _attachments_section(tid, attachments_list)
     meta_tab = ui.Stack([
-        ui.Grid([assignees_card, labels_card], columns=2, gap=3),
+        ui.Stack([assignees_card, labels_card], direction="h", gap=3, wrap=True),
         attachments_card,
     ], gap=3)
 
@@ -381,7 +385,6 @@ def _render_edit_form(
             {"id": "meta", "label": f"People & Files ({meta_count})", "content": meta_tab},
         ],
         default_tab=0,
-        overflow="scroll",
     )
 
     return ui.Stack([
@@ -419,8 +422,8 @@ def _assignees_section(tid: int, assignees: list[dict]) -> Any:
         title=f"Assignees ({len(items)})",
         content=ui.Stack([
             ui.List(items=items) if items else ui.Text("Unassigned.", variant="caption"),
+            ui.Text("Add assignee", variant="caption"),
             ui.Input(
-                label="Add assignee",
                 placeholder="Name or email, press Enter…",
                 param_name="assignee_query",
                 on_submit=ui.Call("assign_task", task_id=tid, assignee_query="{{value}}"),
@@ -437,7 +440,7 @@ def _labels_section(tid: int, labels: list[dict], all_labels: list[dict]) -> Any
             id=f"label_{l.get('id')}",
             title=l.get("title", "?"),
             icon="Tag",
-            badge=ui.Badge(label=l.get("title", "?"), color="blue", size="sm"),
+            badge=ui.Badge(label=l.get("title", "?"), color="blue"),
             actions=[{
                 "icon": "X",
                 "label": "Remove label",
@@ -451,8 +454,8 @@ def _labels_section(tid: int, labels: list[dict], all_labels: list[dict]) -> Any
     available = [l for l in all_labels if l.get("id") not in attached_ids]
     footer: list[Any] = []
     if available:
+        footer.append(ui.Text("Add label", variant="caption"))
         footer.append(ui.Select(
-            label="Add label",
             options=[{"value": str(l["id"]), "label": l.get("title", "?")} for l in available],
             placeholder="Attach a label…",
             param_name="label_id",

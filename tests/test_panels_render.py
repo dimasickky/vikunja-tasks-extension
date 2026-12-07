@@ -109,7 +109,8 @@ async def test_task_detail_and_create_form(monkeypatch):
         },
         "/v1/tasks/42/comments": [{"id": 1, "comment": "Looks great", "author": {"username": "bob"}, "created": "2026-12-07T10:00:00Z"}],
         "/v1/tasks/42/attachments": [{"attachment_id": 5, "filename": "spec.pdf", "size": 2048}],
-        "/v1/projects/1/buckets": [{"id": 100, "title": "To Do"}, {"id": 101, "title": "Done"}],
+        "/v1/projects/1/views": [{"id": 10, "view_kind": "kanban"}],
+        "/v1/projects/1/views/10/tasks": [{"id": 100, "title": "To Do"}, {"id": 101, "title": "Done"}],
         "/v1/projects": [{"id": 1, "title": "Core", "is_archived": False}],
         "/v1/labels": [{"id": 2, "title": "sdk"}, {"id": 3, "title": "ui"}],
     })

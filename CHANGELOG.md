@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.48.0 — 2026-12-07 — SDK 6.18.1 Alignment, Structured `needs_human` Auth & UIKit-Next Panel Redesign
+
+### Added
+- **UIKit-Next Panel Redesign (`panels.py`, `panels_editor.py`, `panels_task.py`, `_task_create_form.py`)**:
+  - **Sidebar (`panels.py`)**: Replaced broken `ui.Call` external links with native `ui.Link`, upgraded reconnect banners to `ui.Alert(variant="warn")`, wrapped inline project creation into a validated `ui.Form`, added project search (`searchable=True`), and refined the connection footer with live status badge.
+  - **Kanban Board & Smart Views (`panels_editor.py`)**: Upgraded headers to `ui.Header` with `ui.BackButton`, unified English tab labels (`All / In Progress / Urgent`) with `overflow="scroll"`, added quick Complete/Reopen hover actions on task cards, added stats strip to smart views, and modernized bucket management forms with `ui.Alert` deletion warnings.
+  - **Task Detail & Create Form (`panels_task.py`, `_task_create_form.py`)**: Reorganized the 8-card vertical task detail view into 4 focused tabs (`Overview`, `Subtasks`, `Comments`, `People & Files`), added status/priority/due badge strip, `ui.DatePicker`, `ui.Grid` form layouts, and a collapsible `RichEditor` section.
+
+### Improved
+- **SDK 6.18.1 Structured Auth & `needs_human` Contract (`app.py`, `handlers_connection.py`, `handlers_ai.py`)**:
+  - Extended `bridge_error_result` to map bridge HTTP `401`/`403` failures to `AUTH_EXPIRED`/`PERMISSION_DENIED` with `needs_human={"kind": "means", ...}`.
+  - Added structured `needs_human` metadata to connection failures in `connect_vikunja`, `connect_vikunja_with_pat`, and unauthenticated AI handler context checks.
+  - Updated `requirements.txt` to `imperal-sdk>=6.18.1` and rebuilt `imperal.json`.
+
 ## v3.47.1 — 2026-12-07 — Omnisearch Fix, Structured Error Handling & SDK 6.18.1 Validation
 
 ### Fixed

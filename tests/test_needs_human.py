@@ -28,3 +28,14 @@ def test_bridge_error_result_generic():
     assert result.status == "error"
     assert result.error_code == "TASKS_TASK_NOT_FOUND"
     assert "Task 123 not found" in result.error
+
+
+def test_bridge_error_result_http_401_and_403():
+    r401 = bridge_error_result({"status": "error", "http_status": 401, "detail": "Invalid token"}, "Fetch failed")
+    assert r401.error_code == "AUTH_EXPIRED"
+    assert r401.to_dict()["needs_human"]["kind"] == "means"
+
+    r403 = bridge_error_result({"status": "error", "http_status": 403, "detail": "Forbidden"}, "Fetch failed")
+    assert r403.error_code == "PERMISSION_DENIED"
+    assert r403.to_dict()["needs_human"]["kind"] == "means"
+

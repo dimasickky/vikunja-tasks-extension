@@ -35,7 +35,14 @@ log = logging.getLogger("tasks")
 def _require_user(ctx) -> str | ActionResult:
     iid = imperal_id_of(ctx)
     if not iid:
-        return ActionResult.error("No authenticated user on context.", code=PERMISSION_DENIED)
+        return ActionResult.error(
+            "No authenticated user on context.",
+            code=PERMISSION_DENIED,
+            needs_human={
+                "what": "Sign in to your Imperal account to use AI task tools",
+                "kind": "means",
+            },
+        )
     return iid
 
 

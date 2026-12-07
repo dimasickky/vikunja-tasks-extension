@@ -1,16 +1,13 @@
-"""tasks · Sidebar panel — connect-first UX (v2.0.0 BYO).
+"""tasks · Sidebar panel — connect-first UX with UIKit-Next (SDK 6.18.1).
 
 States:
-  0. not connected → connect form + help link  (default for new users)
-  1. validating    → spinner during connect submission
-  2. error         → friendly English message + retry
-  3. connected     → smart views + projects tree + footer with disconnect
-  4. broken        → "connection lost" banner + reconnect form
+  0. not connected → connect form + real vikunja.io links (default for new users)
+  1. error         → friendly Alert + retry
+  2. connected     → sticky actions + smart views + searchable projects + status footer
+  3. broken        → "Reconnect required" warning alert + reconnect form
 
 Connection state is the SINGLE source of truth. We never fall back to a
-shared instance, never invent placeholder content. Tool calls (chat or
-panel ui.Call) that require a connection get a 412 from the bridge,
-which handlers translate into a clear "Connect your Vikunja first" reply.
+shared instance, never invent placeholder content.
 """
 from __future__ import annotations
 
@@ -68,7 +65,6 @@ async def tasks_sidebar(ctx, view: str = "main", active_project_id: str = "", **
     projects_resp = await api_get(ctx, "/v1/projects", {"imperal_id": imperal_id})
     if isinstance(projects_resp, dict) and projects_resp.get("status") == "error":
         if is_no_connection_error(projects_resp):
-            # Connection died between status check and projects fetch — render reconnect.
             return _render_connect(view, banner="Connection to Vikunja was lost — please reconnect.")
         children.append(ui.Card(
             title="Projects",
@@ -76,7 +72,7 @@ async def tasks_sidebar(ctx, view: str = "main", active_project_id: str = "", **
                 ui.Alert(
                     title="Load Error",
                     message="Couldn't load projects from Vikunja. Check connection or try again.",
-                    type="error",
+                    variant="error",
                 ),
                 ui.Button(
                     "Try again",
@@ -85,7 +81,7 @@ async def tasks_sidebar(ctx, view: str = "main", active_project_id: str = "", **
                     size="sm",
                     on_click=ui.Call("__panel__sidebar"),
                 ),
-            ], gap=1),
+            ], gap=2),
         ))
         children.append(_footer(conn))
         return ui.Stack(children=children, gap=2)
@@ -104,8 +100,6 @@ async def tasks_sidebar(ctx, view: str = "main", active_project_id: str = "", **
     root = ui.Stack(children=children, gap=2)
 
     # Claim the center slot on first load (same as notes auto_action pattern).
-    # Without this, the first ui.Call("__panel__editor", note_id="board") from a sidebar click
-    # opens in the chat/right area instead of the center column.
     if not active_project_id:
         root.props["auto_action"] = ui.Call("__panel__editor", note_id="board")
 
@@ -119,20 +113,21 @@ def _render_connect(view: str, banner: str | None = None) -> ui.Stack:
     children: list = []
 
     if banner:
-        children.append(ui.Card(
+        children.append(ui.Alert(
             title="Reconnect required",
-            content=ui.Text(banner, variant="caption"),
+            message=banner,
+            variant="warn",
         ))
 
     use_pat = view == "connect_pat"
 
     children.append(ui.Card(
         title="Connect your Vikunja",
+        subtitle="Personal API token (encrypted at rest)",
         content=ui.Stack([
             ui.Text(
                 "Sign in to your own Vikunja instance to manage tasks here. "
-                "Your password is exchanged once for an API token, which is "
-                "encrypted at rest. Disconnect any time — the token is revoked.",
+                "Your password is exchanged once for an API token and never stored.",
                 variant="caption",
             ),
             ui.Form(
@@ -140,18 +135,22 @@ def _render_connect(view: str, banner: str | None = None) -> ui.Stack:
                 submit_label="Connect with token" if use_pat else "Connect",
                 children=[
                     ui.Input(
+                        label="Vikunja URL",
                         placeholder="https://vikunja.your-domain.com",
                         param_name="base_url",
+                        required=True,
                     ),
                     *(
                         [ui.Input(
-                            placeholder="API token (from Settings → API tokens)",
+                            label="API Token",
+                            placeholder="From Settings → API tokens",
                             param_name="pat",
+                            required=True,
                         )]
                         if use_pat else
                         [
-                            ui.Input(placeholder="Username", param_name="username"),
-                            ui.Password(placeholder="Password", param_name="password"),
+                            ui.Input(label="Username", placeholder="Username", param_name="username", required=True),
+                            ui.Password(label="Password", placeholder="Password", param_name="password", required=True),
                         ]
                     ),
                 ],
@@ -161,6 +160,7 @@ def _render_connect(view: str, banner: str | None = None) -> ui.Stack:
                 icon="Key" if not use_pat else "User",
                 variant="ghost",
                 size="sm",
+                full_width=True,
                 on_click=ui.Call(
                     "__panel__sidebar",
                     view="connect_pat" if not use_pat else "main",
@@ -171,29 +171,16 @@ def _render_connect(view: str, banner: str | None = None) -> ui.Stack:
 
     children.append(ui.Card(
         title="No Vikunja yet?",
+        subtitle="Open-source, self-hostable task tracker",
         content=ui.Stack([
             ui.Text(
-                "Vikunja is a self-hostable, open-source task tracker. "
-                "Spin it up in 5 minutes with Docker Compose, or use the "
-                "hosted plan if you'd rather skip self-hosting.",
+                "Spin it up in 5 minutes with Docker Compose, or try the hosted plan.",
                 variant="caption",
             ),
             ui.Stack([
-                ui.Button(
-                    "Self-host (vikunja.io)",
-                    icon="ExternalLink",
-                    variant="ghost",
-                    size="sm",
-                    on_click=ui.Call("__panel__sidebar"),
-                ),
-                ui.Button(
-                    "Hosted (try.vikunja.io)",
-                    icon="ExternalLink",
-                    variant="ghost",
-                    size="sm",
-                    on_click=ui.Call("__panel__sidebar"),
-                ),
-            ], direction="h", gap=2, wrap=True),
+                ui.Link(label="Self-host (vikunja.io)", href="https://vikunja.io"),
+                ui.Link(label="Hosted (try.vikunja.io)", href="https://try.vikunja.io"),
+            ], direction="h", gap=3, wrap=True),
         ], gap=2),
     ))
 
@@ -222,31 +209,29 @@ def _top_actions(view: str) -> ui.Stack:
                 view="main" if new_project_active else "new_project",
             ),
         ),
-    ], direction="h", wrap=True, sticky=True)
+    ], direction="h", gap=2, wrap=True, sticky=True)
 
 
 def _inline_new_project_form() -> ui.Card:
     return ui.Card(
         title="New Project",
         content=ui.Stack([
-            ui.Input(placeholder="Project title", param_name="title"),
-            ui.Input(placeholder="Description (optional)", param_name="description"),
-            ui.Input(placeholder="Color (hex, e.g. ff5500)", param_name="hex_color"),
-            ui.Stack([
-                ui.Button(
-                    "Create",
-                    icon="Check",
-                    variant="primary",
-                    size="sm",
-                    on_click=ui.Call("create_project"),
-                ),
-                ui.Button(
-                    "Cancel",
-                    variant="ghost",
-                    size="sm",
-                    on_click=ui.Call("__panel__sidebar", view="main"),
-                ),
-            ], direction="h", gap=1),
+            ui.Form(
+                action="create_project",
+                submit_label="Create",
+                children=[
+                    ui.Input(label="Title", placeholder="Project title", param_name="title", required=True),
+                    ui.Input(label="Description", placeholder="Optional description", param_name="description"),
+                    ui.Input(label="Color", placeholder="Hex, e.g. ff5500", param_name="hex_color"),
+                ],
+            ),
+            ui.Button(
+                "Cancel",
+                variant="ghost",
+                size="sm",
+                full_width=True,
+                on_click=ui.Call("__panel__sidebar", view="main"),
+            ),
         ], gap=2),
     )
 
@@ -256,6 +241,7 @@ def _smart_views_card() -> ui.Card:
         ui.ListItem(
             id="smart_today",
             title="Today",
+            subtitle="Due before midnight",
             icon="Calendar",
             on_click=ui.Call("__panel__editor", note_id="board", view="today",
                              task_id="", mode="", project_id="", bucket_id=""),
@@ -263,6 +249,7 @@ def _smart_views_card() -> ui.Card:
         ui.ListItem(
             id="smart_upcoming",
             title="Upcoming (7d)",
+            subtitle="Next 7 days",
             icon="CalendarDays",
             on_click=ui.Call("__panel__editor", note_id="board", view="upcoming",
                              task_id="", mode="", project_id="", bucket_id=""),
@@ -270,7 +257,9 @@ def _smart_views_card() -> ui.Card:
         ui.ListItem(
             id="smart_overdue",
             title="Overdue",
+            subtitle="Past due date",
             icon="AlertCircle",
+            badge=ui.Badge(label="!", color="red", size="sm"),
             on_click=ui.Call("__panel__editor", note_id="board", view="overdue",
                              task_id="", mode="", project_id="", bucket_id=""),
         ),
@@ -300,29 +289,43 @@ def _projects_card(projects: list, active_project_id: str) -> ui.Card:
             on_click=ui.Call("__panel__editor", note_id=str(pid), project_id=str(pid),
                              task_id="", mode="", bucket_id="", view=""),
         ))
-    return ui.Card(title="Projects", content=ui.List(items=items))
+    return ui.Card(
+        title=f"Projects ({len(active)})",
+        content=ui.List(
+            items=items,
+            searchable=len(active) > 5,
+            search_placeholder="Filter projects…",
+        ),
+    )
 
 
-def _footer(conn: dict, notifications_enabled: bool = False) -> ui.Stack:
+def _footer(conn: dict, notifications_enabled: bool = False) -> ui.Card:
     base = conn.get("base_url") or "?"
     user = conn.get("username") or "?"
+    host = base.replace("https://", "").replace("http://", "").rstrip("/")
     notif_button = (
-        ui.Button("Notifications: On", icon="BellRing", variant="secondary", size="sm",
+        ui.Button("Alerts: On", icon="BellRing", variant="secondary", size="sm",
                   on_click=ui.Call("disable_task_notifications"))
         if notifications_enabled else
-        ui.Button("Notifications: Off", icon="BellOff", variant="ghost", size="sm",
+        ui.Button("Alerts: Off", icon="BellOff", variant="ghost", size="sm",
                   on_click=ui.Call("enable_task_notifications"))
     )
-    return ui.Stack([
-        ui.Text(f"Connected to {base} as {user}", variant="caption"),
-        ui.Stack([
-            notif_button,
-            ui.Button(
-                "Disconnect",
-                icon="LogOut",
-                variant="ghost",
-                size="sm",
-                on_click=ui.Call("disconnect_vikunja"),
-            ),
-        ], direction="h", gap=1, wrap=True),
-    ], direction="v", gap=1, sticky=True)
+    return ui.Card(
+        padding="sm",
+        content=ui.Stack([
+            ui.Stack([
+                ui.Badge(label=user, color="green", dot=True, size="sm"),
+                ui.Text(host, variant="caption"),
+            ], direction="h", gap=2, align="center", wrap=True),
+            ui.Stack([
+                notif_button,
+                ui.Button(
+                    "Disconnect",
+                    icon="LogOut",
+                    variant="ghost",
+                    size="sm",
+                    on_click=ui.Call("disconnect_vikunja"),
+                ),
+            ], direction="h", gap=1, wrap=True),
+        ], direction="v", gap=2),
+    )

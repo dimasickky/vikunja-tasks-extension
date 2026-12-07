@@ -8,7 +8,7 @@ from imperal_sdk.chat import ActionResult
 
 from app import api_post, api_delete, api_get, chat, require_imperal_id, NoParams
 from models_return import VikunjaConnectionResult, DisconnectResult, ConnectionStatusResult
-from imperal_sdk.chat.error_codes import VALIDATION_MISSING_FIELD, INTERNAL
+from imperal_sdk.chat.error_codes import AUTH_EXPIRED, VALIDATION_MISSING_FIELD, INTERNAL
 from error_codes import TASKS_CONNECT_FAILED
 
 log = logging.getLogger("tasks")
@@ -92,7 +92,15 @@ async def connect_vikunja(ctx, params: ConnectVikunjaParams) -> ActionResult:
             "password":   params.password,
         })
         if resp.get("status") == "error":
-            return ActionResult.error(_format_connect_error(resp, "Couldn't connect to Vikunja."), code=TASKS_CONNECT_FAILED)
+            err_code = AUTH_EXPIRED if resp.get("http_status") in (401, 403) else TASKS_CONNECT_FAILED
+            return ActionResult.error(
+                _format_connect_error(resp, "Couldn't connect to Vikunja."),
+                code=err_code,
+                needs_human={
+                    "what": "Check your Vikunja URL, username, and password, then reconnect",
+                    "kind": "means",
+                },
+            )
         return ActionResult.success(
             data={
                 "base_url":          resp.get("base_url"),
@@ -134,7 +142,15 @@ async def connect_vikunja_with_pat(ctx, params: ConnectVikunjaWithPatParams) -> 
             "pat":        params.pat.strip(),
         })
         if resp.get("status") == "error":
-            return ActionResult.error(_format_connect_error(resp, "The token is not accepted by Vikunja."), code=TASKS_CONNECT_FAILED)
+            err_code = AUTH_EXPIRED if resp.get("http_status") in (401, 403) else TASKS_CONNECT_FAILED
+            return ActionResult.error(
+                _format_connect_error(resp, "The token is not accepted by Vikunja."),
+                code=err_code,
+                needs_human={
+                    "what": "Provide a valid Vikunja Personal Access Token and URL to reconnect",
+                    "kind": "means",
+                },
+            )
         return ActionResult.success(
             data={
                 "base_url":        resp.get("base_url"),

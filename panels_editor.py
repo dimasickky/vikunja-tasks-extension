@@ -1,13 +1,13 @@
-"""tasks · Kanban board panel (slot=center, default view).
+"""tasks · Kanban board panel (slot=center, UIKit-Next, SDK 6.18.1).
 
 Renders project tasks grouped by bucket. Uses Vikunja native Kanban view —
 one view per project, auto-created by Vikunja with default_bucket_id and
 done_bucket_id. Tasks with bucket_id = done_bucket_id are marked done.
 
 Board views:
-  - view=today     → filter_tasks by due today, grouped by bucket
-  - view=upcoming  → filter_tasks by due in 7d, grouped by bucket
-  - view=overdue   → filter_tasks by overdue, single column
+  - view=today     → filter_tasks by due today
+  - view=upcoming  → filter_tasks by due in 7d
+  - view=overdue   → filter_tasks by overdue
   - project_id=N   → show project N's Kanban (default)
   - empty          → show onboarding / first project prompt
 """
@@ -20,7 +20,7 @@ from typing import Any
 from imperal_sdk import ui
 
 from app import ext, api_get, imperal_id_of, is_no_connection_error
-from panels_task import render_task_detail, _parse_checklist
+from panels_task import render_task_detail, _parse_checklist  # noqa: F401 — re-exported
 
 log = logging.getLogger("tasks.board")
 
@@ -48,7 +48,6 @@ def _due_badge(task: dict) -> str | None:
     d = task.get("due_date") or ""
     if not d or d.startswith("0001-"):
         return None
-    # Show first 10 chars (YYYY-MM-DD)
     return d[:10]
 
 
@@ -72,7 +71,7 @@ def _split_top_and_children(tasks: list[dict], child_ids: set[int]) -> tuple[lis
 def _subtasks_section(children: list[dict]) -> Any:
     sub_done = sum(1 for c in children if c.get("done"))
     return ui.Section(
-        title=f"↳ Subtasks ({sub_done}/{len(children)})",
+        title=f"Subtasks ({sub_done}/{len(children)})",
         collapsible=True,
         children=[_task_card(c) for c in children],
     )
@@ -90,60 +89,73 @@ def _task_card(task: dict) -> Any:
     sub_total = len(subtasks)
     sub_done = sum(1 for s in subtasks if s.get("done"))
 
-    prio_label, prio_color, prio_icon = _priority_info(prio)
+    prio_label, prio_color, _ = _priority_info(prio)
 
-    meta_parts = []
+    meta_parts: list[str] = []
     if due:
-        meta_parts.append(f"📅 {due}")
+        meta_parts.append(f"Due {due}")
     if prio > 0 and prio_label:
-        meta_parts.append(f"⚡ {prio_label}")
+        meta_parts.append(prio_label)
     if sub_total:
-        meta_parts.append(f"☑ {sub_done}/{sub_total}")
+        meta_parts.append(f"{sub_done}/{sub_total} subtasks")
 
     is_overdue = False
     if due and not done:
         today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         is_overdue = due < today_str
-    if is_overdue:
-        meta_parts.insert(0, "🔴 overdue")
 
     badge = None
     if is_overdue:
-        badge = ui.Badge(label="OVERDUE", color="red")
+        badge = ui.Badge(label="Overdue", color="red", dot=True, size="sm")
     elif prio >= 4:
-        badge = ui.Badge(label=prio_label.upper(), color="red")
+        badge = ui.Badge(label=prio_label, color="red", size="sm")
     elif prio == 3:
-        badge = ui.Badge(label=prio_label.upper(), color="amber")
+        badge = ui.Badge(label=prio_label, color="amber", size="sm")
     elif prio in (1, 2):
-        badge = ui.Badge(label=prio_label, color=prio_color)
+        badge = ui.Badge(label=prio_label, color=prio_color, size="sm")
     elif sub_total and not done:
         color = "green" if sub_done == sub_total else "blue"
-        badge = ui.Badge(label=f"{sub_done}/{sub_total}", color=color)
+        badge = ui.Badge(label=f"{sub_done}/{sub_total}", color=color, size="sm")
     elif not done and pct > 0:
-        badge = ui.Badge(label=f"{int(pct * 100)}%", color="blue")
+        badge = ui.Badge(label=f"{int(pct * 100)}%", color="blue", size="sm")
     elif done:
-        badge = ui.Badge(label="DONE", color="green")
+        badge = ui.Badge(label="Done", color="green", size="sm")
 
     assignees = task.get("assignees") or []
     avatar = None
     if assignees:
         first = assignees[0].get("username", "?")
-        avatar = ui.Avatar(fallback=first[:1].upper())
+        avatar = ui.Avatar(fallback=first[:1].upper(), size="sm")
         if len(assignees) > 1:
-            meta_parts.append(f"👥 {first}+{len(assignees) - 1}")
+            meta_parts.append(f"@{first} +{len(assignees) - 1}")
         else:
-            meta_parts.append(f"👤 {first}")
+            meta_parts.append(f"@{first}")
+
+    quick_actions = [
+        {
+            "icon": "RotateCcw" if done else "Check",
+            "label": "Reopen" if done else "Complete",
+            "on_click": ui.Call("uncomplete_task" if done else "complete_task", task_id=tid),
+        },
+    ]
 
     return ui.ListItem(
         id=str(tid),
-        title=("✓ " if done else "") + title,
-        subtitle=" · ".join(meta_parts) if meta_parts else None,
+        title=title,
+        subtitle=" · ".join(meta_parts) if meta_parts else "",
         icon="AlertTriangle" if is_overdue else ("CheckCircle2" if done else "Circle"),
         badge=badge,
         avatar=avatar,
         draggable=True,
-        on_click=ui.Call("__panel__editor", note_id=str(tid), task_id=str(tid),
-                         mode="", bucket_id="", view=""),
+        actions=quick_actions,
+        on_click=ui.Call(
+            "__panel__editor",
+            note_id=str(tid),
+            task_id=str(tid),
+            mode="",
+            bucket_id="",
+            view="",
+        ),
     )
 
 
@@ -152,7 +164,6 @@ async def _find_kanban_view(ctx, imperal_id: str, project_id: int) -> dict | Non
     views = await api_get(ctx, f"/v1/projects/{project_id}/views", {"imperal_id": imperal_id})
     if not isinstance(views, list):
         return None
-    # Vikunja returns view_kind as string in older versions, integer (4) in v0.21+.
     for v in views:
         if v.get("view_kind") in {"kanban", 4}:
             return v
@@ -205,8 +216,8 @@ async def tasks_board(
     # ── Project-specific board ────────────────────────────────────────
     if not project_id:
         return ui.Empty(
-            message="Select a project in the sidebar, or create one.",
-            icon="Folder",
+            message="Select a project in the sidebar, or open Today / Upcoming / Overdue.",
+            icon="Kanban",
         )
 
     try:
@@ -226,13 +237,18 @@ async def tasks_board(
 
 
 async def _render_smart_view(ctx, imperal_id: str, view: str) -> Any:
-    """Single-column tasks list for today / upcoming / overdue smart views."""
+    """Single-column tasks view for today / upcoming / overdue smart views."""
     filters = {
         "today": "done = false && due_date >= now/d && due_date < now/d+1d",
         "upcoming": "done = false && due_date >= now && due_date < now+7d",
         "overdue": "done = false && due_date < now && due_date > 1970-01-01",
     }
-    titles = {"today": "Today", "upcoming": "Upcoming (7 days)", "overdue": "Overdue"}
+    meta = {
+        "today": ("Today", "Tasks due before midnight", "Sun"),
+        "upcoming": ("Upcoming", "Tasks due in the next 7 days", "Calendar"),
+        "overdue": ("Overdue", "Open tasks past their due date", "AlertTriangle"),
+    }
+    title, subtitle, icon = meta[view]
 
     resp = await api_get(ctx, "/v1/tasks/all", {
         "imperal_id": imperal_id,
@@ -249,39 +265,52 @@ async def _render_smart_view(ctx, imperal_id: str, view: str) -> Any:
 
     if not tasks:
         return ui.Stack([
-            _header(titles[view], imperal_id),
-            ui.Empty(message="No tasks match this view.", icon="CheckCircle"),
-        ], gap=2)
+            _header(title, subtitle=subtitle, icon=icon),
+            ui.Empty(
+                message="All clear — no tasks match this view.",
+                icon="CheckCircle2",
+                action=ui.Call("__panel__editor", note_id="new", mode="new", project_id=""),
+            ),
+        ], gap=3)
 
     child_ids = _collect_child_task_ids(tasks)
     top, children = _split_top_and_children(tasks, child_ids)
 
+    urgent_count = sum(1 for t in top if (t.get("priority") or 0) >= 4)
+    high_count = sum(1 for t in top if (t.get("priority") or 0) == 3)
+    stats_strip = ui.Stats([
+        ui.Stat(label="Tasks", value=len(top), icon=icon, color="red" if view == "overdue" else "blue"),
+        ui.Stat(label="Urgent / Critical", value=urgent_count, icon="Flame", color="red" if urgent_count else "gray"),
+        ui.Stat(label="High Priority", value=high_count, icon="ArrowUp", color="amber" if high_count else "gray"),
+    ], columns=3)
+
     body_children: list[Any] = []
     if top:
         body_children.append(ui.List(
-            items=[_task_card(t) for t in top], searchable=True,
+            items=[_task_card(t) for t in top],
+            searchable=True,
+            search_placeholder=f"Filter {title.lower()} tasks…",
             selectable=True,
             bulk_actions=[
-                {"label": "Delete", "icon": "Trash2",
-                 "action": ui.Call("delete_tasks")},
+                {"label": "Delete", "icon": "Trash2", "action": ui.Call("delete_tasks")},
             ],
         ))
     if children:
         body_children.append(_subtasks_section(children))
 
     return ui.Stack([
-        _header(titles[view], imperal_id, count=len(top)),
+        _header(title, subtitle=subtitle, icon=icon, count=len(top)),
+        stats_strip,
         ui.Card(
-            title=f"{titles[view]} ({len(top)})",
-            content=ui.Stack(children=body_children, gap=1) if body_children
-                    else ui.Text("—", variant="caption"),
+            title=f"{title} ({len(top)})",
+            content=ui.Stack(children=body_children, gap=2) if body_children
+            else ui.Text("—", variant="caption"),
         ),
-    ], gap=2)
+    ], gap=3)
 
 
 async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
     """Kanban board for a specific project."""
-    # Fetch project meta
     project = await api_get(ctx, f"/v1/projects/{project_id}", {"imperal_id": imperal_id})
     if isinstance(project, dict) and project.get("status") == "error":
         if is_no_connection_error(project):
@@ -292,8 +321,8 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
         return ui.Empty(message=f"Project not found: {project.get('detail')}", icon="AlertCircle")
 
     proj_title = project.get("title", f"Project #{project_id}")
+    proj_desc = (project.get("description") or "").strip()
 
-    # Locate Kanban view
     kanban = await _find_kanban_view(ctx, imperal_id, project_id)
     if kanban is None:
         return ui.Empty(
@@ -305,9 +334,6 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
     members_resp = await api_get(ctx, f"/v1/projects/{project_id}/users", {"imperal_id": imperal_id})
     members = members_resp if isinstance(members_resp, list) else []
 
-    # Fetch buckets WITH embedded tasks. Vikunja v0.21+ splits this:
-    # /views/{vid}/buckets returns columns only (tasks=null), while
-    # /views/{vid}/tasks returns the same columns with tasks populated.
     buckets = await api_get(
         ctx,
         f"/v1/projects/{project_id}/views/{view_id}/tasks",
@@ -316,25 +342,36 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
     if not isinstance(buckets, list):
         buckets = []
 
-    # Collect child task ids globally (a subtask may sit in a different bucket
-    # than its parent — Vikunja allows that). We hide every child from the
-    # main card list and surface them inside a collapsible "↳ Subtasks" section
-    # at the bottom of whichever bucket physically holds them.
     all_tasks = [t for b in buckets for t in (b.get("tasks") or [])]
     child_ids = _collect_child_task_ids(all_tasks)
 
     # ── Project statistics banner ─────────────────────────────────────
     total_tasks = len(all_tasks)
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    stats_items = []
-    if total_tasks > 0:
-        done_count = sum(1 for t in all_tasks if t.get("done"))
-        overdue_count = sum(
-            1 for t in all_tasks
-            if not t.get("done") and t.get("due_date") and not t.get("due_date").startswith("0001-")
-            and t.get("due_date")[:10] < today_str
+    done_count = sum(1 for t in all_tasks if t.get("done"))
+    open_count = total_tasks - done_count
+    overdue_count = sum(
+        1 for t in all_tasks
+        if not t.get("done")
+        and t.get("due_date")
+        and not t.get("due_date").startswith("0001-")
+        and t.get("due_date")[:10] < today_str
+    )
+    urgent_count = sum(
+        1 for t in all_tasks
+        if not t.get("done") and (
+            t.get("priority", 0) >= 4
+            or (
+                t.get("due_date")
+                and not t.get("due_date").startswith("0001-")
+                and t.get("due_date")[:10] < today_str
+            )
         )
-        pct = int(round((done_count / total_tasks) * 100)) if total_tasks else 0
+    )
+
+    stats_items: list[Any] = []
+    if total_tasks > 0:
+        pct = int(round((done_count / total_tasks) * 100))
         stats_items.extend([
             ui.Stats([
                 ui.Stat(label="Total Tasks", value=total_tasks, icon="Kanban", color="blue"),
@@ -345,18 +382,23 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
             ui.Progress(
                 value=pct,
                 max=100,
-                label=f"Project Completion: {pct}%",
+                label=f"Completion · {done_count} of {total_tasks} tasks",
                 color="green" if pct >= 75 else ("blue" if pct >= 40 else "amber"),
                 show_value=True,
             ),
         ])
 
-    def _render_columns_for_filter(filter_mode: str) -> ui.Stack | ui.Empty:
+    def _render_columns_for_filter(filter_mode: str) -> Any:
         if not buckets:
             return ui.Empty(
-                message="This project has no Kanban columns. Click '+ Column' above to organize your tasks.",
+                message="This project has no Kanban columns yet. Add your first column to organize tasks.",
                 icon="Columns",
-                action=ui.Call("__panel__editor", note_id="bucket_manage", project_id=str(project_id), mode="new_bucket"),
+                action=ui.Call(
+                    "__panel__editor",
+                    note_id="bucket_manage",
+                    project_id=str(project_id),
+                    mode="new_bucket",
+                ),
             )
 
         cols = []
@@ -365,8 +407,7 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
             btitle = b.get("title", "?")
             bid = b.get("id")
             raw_tasks = b.get("tasks") or []
-            
-            # Apply filter
+
             if filter_mode == "in_progress":
                 b_tasks = [t for t in raw_tasks if not t.get("done")]
             elif filter_mode == "urgent":
@@ -374,7 +415,11 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
                     t for t in raw_tasks
                     if not t.get("done") and (
                         t.get("priority", 0) >= 4
-                        or (t.get("due_date") and not t.get("due_date").startswith("0001-") and t.get("due_date")[:10] < today_str)
+                        or (
+                            t.get("due_date")
+                            and not t.get("due_date").startswith("0001-")
+                            and t.get("due_date")[:10] < today_str
+                        )
                     )
                 ]
             else:
@@ -385,7 +430,21 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
 
             action_row = ui.Stack([
                 ui.Button(
-                    "✎",
+                    "+ Task",
+                    icon="Plus",
+                    size="sm",
+                    variant="secondary",
+                    on_click=ui.Call(
+                        "__panel__editor",
+                        note_id="new",
+                        mode="new",
+                        project_id=str(project_id),
+                        bucket_id=str(bid),
+                    ),
+                ),
+                ui.Button(
+                    "Rename",
+                    icon="Pencil",
                     size="sm",
                     variant="ghost",
                     on_click=ui.Call(
@@ -398,7 +457,8 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
                     ),
                 ),
                 ui.Button(
-                    "✕",
+                    "Delete",
+                    icon="Trash2",
                     size="sm",
                     variant="ghost",
                     on_click=ui.Call(
@@ -410,42 +470,32 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
                         bucket_title=btitle,
                     ),
                 ),
-                ui.Button(
-                    "+ Task",
-                    icon="Plus",
-                    size="sm",
-                    variant="ghost",
-                    on_click=ui.Call(
-                        "__panel__editor",
-                        note_id="new",
-                        mode="new",
-                        project_id=str(project_id),
-                        bucket_id=str(bid),
-                    ),
-                ),
             ], direction="h", gap=1, wrap=True)
 
-            bucket_body: list[Any] = [action_row]
             drop_target = ui.ListItem(
                 id=f"dropzone_{bid}",
-                title=f"Drop here → {btitle}",
+                title=f"Drop task → {btitle}",
                 icon="MoveDown",
                 droppable=True,
                 on_drop=ui.Call("move_to_bucket", bucket_id=bid),
             )
-            bucket_body.append(ui.List(items=[drop_target]))
+            bucket_body: list[Any] = [
+                action_row,
+                ui.List(items=[drop_target]),
+            ]
             if top:
                 bucket_body.append(ui.List(
-                    items=[_task_card(t) for t in top], searchable=True,
+                    items=[_task_card(t) for t in top],
+                    searchable=len(top) > 5,
+                    search_placeholder=f"Search {btitle}…",
                     selectable=True,
                     bulk_actions=[
-                        {"label": "Delete", "icon": "Trash2",
-                         "action": ui.Call("delete_tasks")},
+                        {"label": "Delete", "icon": "Trash2", "action": ui.Call("delete_tasks")},
                     ],
                 ))
             elif not children:
                 bucket_body.append(ui.Empty(
-                    message="No tasks in this column. Add a new task or drag one here.",
+                    message="No tasks in this column.",
                     icon="CheckCircle2",
                 ))
             if children:
@@ -454,7 +504,7 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
             cols.append(
                 ui.Card(
                     title=f"{btitle} ({len(top)})",
-                    content=ui.Stack(children=bucket_body, gap=1),
+                    content=ui.Stack(children=bucket_body, gap=2),
                 )
             )
 
@@ -467,50 +517,48 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
 
         return ui.Stack(children=cols, direction="h", gap=2, wrap=False, className="overflow-x-auto")
 
-    # Tabs for filtering: Все / В работе / Срочные
     board_tabs = ui.Tabs(
         tabs=[
-            {"id": "all", "label": f"Все ({len(all_tasks)})", "content": _render_columns_for_filter("all")},
-            {
-                "id": "in_progress",
-                "label": f"В работе ({sum(1 for t in all_tasks if not t.get('done'))})",
-                "content": _render_columns_for_filter("in_progress"),
-            },
-            {
-                "id": "urgent",
-                "label": f"Срочные ({sum(1 for t in all_tasks if not t.get('done') and (t.get('priority', 0) >= 4 or (t.get('due_date') and not t.get('due_date').startswith('0001-') and t.get('due_date')[:10] < today_str)))})",
-                "content": _render_columns_for_filter("urgent"),
-            },
+            {"id": "all", "label": f"All ({total_tasks})", "content": _render_columns_for_filter("all")},
+            {"id": "in_progress", "label": f"In Progress ({open_count})", "content": _render_columns_for_filter("in_progress")},
+            {"id": "urgent", "label": f"Urgent ({urgent_count})", "content": _render_columns_for_filter("urgent")},
         ],
         default_tab=0,
+        overflow="scroll",
     )
 
+    subtitle = proj_desc[:120] if proj_desc else f"{len(buckets)} columns · {open_count} open"
     return ui.Stack([
-        _header(proj_title, imperal_id, project_id=project_id, members=members),
+        _header(
+            proj_title,
+            subtitle=subtitle,
+            icon="Kanban",
+            project_id=project_id,
+            members=members,
+        ),
         *stats_items,
         board_tabs,
-    ], gap=2)
+    ], gap=3)
 
 
 # ─── Header action bar ─────────────────────────────────────────────────── #
 
 def _header(
     title: str,
-    imperal_id: str,
+    imperal_id: str = "",
     project_id: int | None = None,
     count: int | None = None,
     members: list[dict] | None = None,
+    subtitle: str = "",
+    icon: str = "Kanban",
 ) -> Any:
     label = title if count is None else f"{title} ({count})"
 
-    header_row: list[Any] = [ui.Text(label, variant="h3")]
+    badges: list[dict[str, Any]] = []
     if members:
-        header_row.append(ui.Stack(
-            [ui.Avatar(fallback=(m.get("username") or "?")[:1].upper()) for m in members[:8]],
-            direction="h", gap=1,
-        ))
+        badges.append({"label": f"{len(members)} member" + ("s" if len(members) != 1 else ""), "color": "blue"})
 
-    actions = []
+    actions: list[Any] = []
     if project_id is not None:
         actions.append(
             ui.Button(
@@ -525,7 +573,7 @@ def _header(
             ui.Button(
                 "+ Column",
                 icon="Columns",
-                variant="ghost",
+                variant="secondary",
                 size="sm",
                 on_click=ui.Call(
                     "__panel__editor",
@@ -535,63 +583,85 @@ def _header(
                 ),
             )
         )
+    else:
+        actions.append(
+            ui.Button(
+                "+ Task",
+                icon="Plus",
+                variant="primary",
+                size="sm",
+                on_click=ui.Call("__panel__editor", note_id="new", mode="new", project_id=""),
+            )
+        )
+
     actions.append(
-        ui.Button(
-            "Back",
-            icon="ArrowLeft",
-            variant="ghost",
-            size="sm",
-            on_click=ui.Call("__panel__editor", note_id="board",
-                             task_id="", mode="", project_id="", bucket_id="", view=""),
+        ui.BackButton(
+            to="Projects",
+            on_click=ui.Call(
+                "__panel__editor",
+                note_id="board",
+                task_id="",
+                mode="",
+                project_id="",
+                bucket_id="",
+                view="",
+            ),
         )
     )
 
-    return ui.Stack([
-        ui.Stack(header_row, direction="h", gap=2),
-        ui.Stack(actions, direction="h", gap=1, wrap=True),
-    ], direction="h", sticky=True)
+    return ui.Header(
+        text=label,
+        level=2,
+        subtitle=subtitle,
+        icon=icon,
+        badges=badges or None,
+        actions=actions,
+    )
 
 
 # ─── Bucket management forms ───────────────────────────────────────────── #
 
-def _bucket_form_header(title: str, project_id: int) -> Any:
-    return ui.Stack([
-        ui.Text(title, variant="h3"),
-        ui.Button(
-            "Cancel",
-            icon="ArrowLeft",
-            variant="ghost",
-            size="sm",
-            on_click=ui.Call(
-                "__panel__editor",
-                note_id=str(project_id),
-                project_id=str(project_id),
-                mode="",
-                bucket_id="",
+def _bucket_form_header(title: str, project_id: int, icon: str = "Columns") -> Any:
+    return ui.Header(
+        text=title,
+        level=2,
+        subtitle=f"Project #{project_id}",
+        icon=icon,
+        actions=[
+            ui.BackButton(
+                to="Board",
+                on_click=ui.Call(
+                    "__panel__editor",
+                    note_id=str(project_id),
+                    project_id=str(project_id),
+                    mode="",
+                    bucket_id="",
+                ),
             ),
-        ),
-    ], direction="h", sticky=True)
+        ],
+    )
 
 
 def _render_new_bucket_form(project_id: int) -> Any:
     return ui.Stack([
-        _bucket_form_header("New Column", project_id),
+        _bucket_form_header("New Column", project_id, icon="PlusCircle"),
         ui.Card(
-            title="Create Column",
+            title="Create Kanban Column",
             content=ui.Form(
                 action="create_bucket",
-                submit_label="Create",
+                submit_label="Create column",
                 defaults={"project_id": project_id},
                 children=[
-                    ui.Input(placeholder="Column name", param_name="title"),
+                    ui.Input(label="Column name", placeholder="e.g. In Review", param_name="title", required=True),
                     ui.Input(
-                        placeholder="WIP limit — max tasks (0 = no limit)",
+                        label="WIP limit",
+                        placeholder="Max tasks (0 = no limit)",
                         param_name="limit",
                     ),
                 ],
             ),
         ),
-    ], gap=2)
+    ], gap=3)
 
 
 def _render_edit_bucket_form(project_id: int, bucket_id: str, bucket_title: str) -> Any:
@@ -600,23 +670,24 @@ def _render_edit_bucket_form(project_id: int, bucket_id: str, bucket_title: str)
     except (ValueError, TypeError):
         return ui.Empty(message="Invalid bucket ID.", icon="AlertCircle")
     return ui.Stack([
-        _bucket_form_header(f"Rename Column", project_id),
+        _bucket_form_header("Rename Column", project_id, icon="Pencil"),
         ui.Card(
-            title=f"Rename \"{bucket_title}\"",
+            title=f'Edit "{bucket_title}"',
             content=ui.Form(
                 action="rename_bucket",
-                submit_label="Rename",
+                submit_label="Save changes",
                 defaults={"project_id": project_id, "bucket_id": bid, "title": bucket_title},
                 children=[
-                    ui.Input(placeholder="New column name", param_name="title"),
+                    ui.Input(label="Column name", placeholder="New column name", param_name="title", required=True),
                     ui.Input(
-                        placeholder="WIP limit — max tasks (0 = no limit)",
+                        label="WIP limit",
+                        placeholder="Max tasks (0 = no limit)",
                         param_name="limit",
                     ),
                 ],
             ),
         ),
-    ], gap=2)
+    ], gap=3)
 
 
 def _render_confirm_delete_bucket(project_id: int, bucket_id: str, bucket_title: str) -> Any:
@@ -625,20 +696,22 @@ def _render_confirm_delete_bucket(project_id: int, bucket_id: str, bucket_title:
     except (ValueError, TypeError):
         return ui.Empty(message="Invalid bucket ID.", icon="AlertCircle")
     return ui.Stack([
-        _bucket_form_header("Delete Column", project_id),
+        _bucket_form_header("Delete Column", project_id, icon="Trash2"),
+        ui.Alert(
+            title=f'Delete "{bucket_title}"?',
+            message=(
+                f'Tasks currently in "{bucket_title}" will be moved to the default column. '
+                "This action cannot be undone."
+            ),
+            variant="warn",
+        ),
         ui.Card(
-            title=f"Delete \"{bucket_title}\"?",
+            title="Confirm deletion",
             content=ui.Form(
                 action="delete_bucket",
-                submit_label="Yes, delete column",
+                submit_label="Delete column",
                 defaults={"project_id": project_id, "bucket_id": bid},
-                children=[
-                    ui.Text(
-                        f"Tasks in \"{bucket_title}\" will be moved to the default column. "
-                        "This cannot be undone.",
-                        variant="caption",
-                    ),
-                ],
+                children=[],
             ),
         ),
-    ], gap=2)
+    ], gap=3)

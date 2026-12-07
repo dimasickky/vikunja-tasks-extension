@@ -138,13 +138,15 @@ def is_no_connection_error(resp: dict) -> bool:
 def bridge_error_result(resp: dict, default_prefix: str, default_code: str = "TASKS_BRIDGE_ERROR") -> ActionResult:
     """Create a structured ActionResult error from a bridge response.
 
-    If the bridge returned a no_connection signal, emits AUTH_EXPIRED with SDK 6.9.0
-    needs_human structured payload (kind='means'). Otherwise formats the error with default_code.
+    Maps missing Vikunja connections and HTTP 401/403 auth failures to SDK 6.18.1
+    HUMAN_ACTION_ERROR_CODES (AUTH_EXPIRED / PERMISSION_DENIED) with structured
+    needs_human payloads so autonomous agents can request reconnection cleanly.
     """
     try:
-        from imperal_sdk.chat.error_codes import AUTH_EXPIRED
+        from imperal_sdk.chat.error_codes import AUTH_EXPIRED, PERMISSION_DENIED
     except ImportError:
         AUTH_EXPIRED = "AUTH_EXPIRED"
+        PERMISSION_DENIED = "PERMISSION_DENIED"
 
     if is_no_connection_error(resp):
         return ActionResult.error(
@@ -156,10 +158,31 @@ def bridge_error_result(resp: dict, default_prefix: str, default_code: str = "TA
             },
         )
 
+    http_status = resp.get("http_status") if isinstance(resp, dict) else None
     detail = resp.get("detail") or resp.get("error") or resp.get("message")
     if isinstance(detail, dict):
         detail = detail.get("detail") or detail.get("error") or detail.get("message") or str(detail)
     msg = f"{default_prefix}: {detail}" if detail else default_prefix
+
+    if http_status == 401:
+        return ActionResult.error(
+            msg,
+            code=AUTH_EXPIRED,
+            needs_human={
+                "what": "Reconnect your Vikunja account in the tasks panel (token expired or revoked)",
+                "kind": "means",
+            },
+        )
+    if http_status == 403:
+        return ActionResult.error(
+            msg,
+            code=PERMISSION_DENIED,
+            needs_human={
+                "what": "Verify Vikunja account permissions for this project or task",
+                "kind": "means",
+            },
+        )
+
     return ActionResult.error(msg, code=default_code)
 
 
@@ -184,7 +207,7 @@ async def resolve_project_id(ctx, imperal_id: str, project_name: str) -> int | N
 
 ext = Extension(
     "tasks",
-    version="3.47.1",
+    version="3.48.0",
     capabilities=["tasks:read", "tasks:write"],
     display_name="Vikunja Tasks Connector",
     description=(

@@ -184,7 +184,7 @@ async def resolve_project_id(ctx, imperal_id: str, project_name: str) -> int | N
 
 ext = Extension(
     "tasks",
-    version="3.47.0",
+    version="3.47.1",
     capabilities=["tasks:read", "tasks:write"],
     display_name="Vikunja Tasks Connector",
     description=(
@@ -210,7 +210,7 @@ async def search_provider_tasks(ctx, query: str) -> list[SearchEntityResult]:
     try:
         resp = await api_get(ctx, "/v1/tasks/all", {
             "imperal_id": imperal_id,
-            "search": query.strip(),
+            "s": query.strip(),
             "per_page": 10,
         })
         tasks = resp if isinstance(resp, list) else []

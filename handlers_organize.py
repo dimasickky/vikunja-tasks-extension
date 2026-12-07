@@ -395,6 +395,7 @@ async def _detach_label_impl(ctx, params: DetachLabelParams) -> ActionResult:
     data_model=AssignResult,
 )
 async def assign_task(ctx, params: AssignTaskParams) -> ActionResult:
+    """Assign a person to a task."""
     return await _assign_task_impl(ctx, params)
 
 
@@ -409,6 +410,7 @@ async def assign_task(ctx, params: AssignTaskParams) -> ActionResult:
     data_model=UnassignResult,
 )
 async def unassign_task(ctx, params: UnassignTaskParams) -> ActionResult:
+    """Remove a Vikunja user (by integer user ID) from a task's assignee list."""
     return await _unassign_task_impl(ctx, params)
 
 
@@ -427,6 +429,7 @@ async def unassign_task(ctx, params: UnassignTaskParams) -> ActionResult:
     data_model=TaskLabelResult,
 )
 async def add_label(ctx, params: AddLabelParams) -> ActionResult:
+    """Attach an existing label (by integer label_id) to a task (by integer task_id)."""
     return await _add_label_impl(ctx, params)
 
 
@@ -441,6 +444,7 @@ async def add_label(ctx, params: AddLabelParams) -> ActionResult:
     data_model=TaskLabelResult,
 )
 async def remove_label(ctx, params: DetachLabelParams) -> ActionResult:
+    """Detach a label (by integer label_id) from a task (by integer task_id)."""
     return await _detach_label_impl(ctx, params)
 
 
@@ -458,6 +462,7 @@ async def remove_label(ctx, params: DetachLabelParams) -> ActionResult:
     data_model=UpdateTaskResult,
 )
 async def set_due_date(ctx, params: SetDueDateParams) -> ActionResult:
+    """Set or change due date of a task."""
     return await _update_task_impl(ctx, UpdateTaskParams(task_id=params.task_id, due_date=params.due_date))
 
 
@@ -472,6 +477,7 @@ async def set_due_date(ctx, params: SetDueDateParams) -> ActionResult:
     data_model=UpdateTaskResult,
 )
 async def set_priority(ctx, params: SetPriorityParams) -> ActionResult:
+    """Set task priority — integer 0 (none) to 5 (critical)."""
     return await _update_task_impl(ctx, UpdateTaskParams(task_id=params.task_id, priority=params.priority))
 
 
@@ -489,6 +495,7 @@ async def set_priority(ctx, params: SetPriorityParams) -> ActionResult:
     data_model=UpdateTaskResult,
 )
 async def move_to_project(ctx, params: MoveToProjectParams) -> ActionResult:
+    """Move a task to another project."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -586,6 +593,7 @@ async def _move_task_to_bucket_impl(
     data_model=UpdateTaskResult,
 )
 async def move_to_bucket(ctx, params: MoveToBucketParams) -> ActionResult:
+    """Move a task to another kanban bucket (column)."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -633,6 +641,7 @@ async def move_to_bucket(ctx, params: MoveToBucketParams) -> ActionResult:
     data_model=SearchUsersResult,
 )
 async def search_vikunja_users(ctx, params: SearchUsersParams) -> ActionResult:
+    """Search for Vikunja users by name or email fragment — use this before assign_task to discover who is available, or when the user asks who the."""
     return await _search_users_impl(ctx, params)
 
 
@@ -650,6 +659,7 @@ async def search_vikunja_users(ctx, params: SearchUsersParams) -> ActionResult:
     data_model=ProjectMembersResult,
 )
 async def list_project_members(ctx, params: ListProjectMembersParams) -> ActionResult:
+    """List the members of a specific project (its assignable users — owner plus user/team shares)."""
     return await _list_project_members_impl(ctx, params)
 
 

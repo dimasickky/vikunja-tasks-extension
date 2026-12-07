@@ -76,6 +76,7 @@ def _format_connect_error(resp: dict, default: str) -> str:
     data_model=VikunjaConnectionResult,
 )
 async def connect_vikunja(ctx, params: ConnectVikunjaParams) -> ActionResult:
+    """Connect a user's Vikunja instance via username + password."""
     try:
         if not params.base_url.strip():
             return ActionResult.error("Vikunja URL is required (e.g. https://vikunja.example.com).", code=VALIDATION_MISSING_FIELD)
@@ -120,6 +121,7 @@ async def connect_vikunja(ctx, params: ConnectVikunjaParams) -> ActionResult:
     data_model=VikunjaConnectionResult,
 )
 async def connect_vikunja_with_pat(ctx, params: ConnectVikunjaWithPatParams) -> ActionResult:
+    """Advanced connect: user pastes a pre-existing Vikunja Personal Access Token (Settings → API tokens in their Vikunja UI)."""
     try:
         if not params.base_url.strip():
             return ActionResult.error("Vikunja URL is required.", code=VALIDATION_MISSING_FIELD)
@@ -160,6 +162,7 @@ async def connect_vikunja_with_pat(ctx, params: ConnectVikunjaWithPatParams) -> 
     data_model=DisconnectResult,
 )
 async def disconnect_vikunja(ctx, params: NoParams) -> ActionResult:
+    """Disconnect from the user's Vikunja: revoke the stored API token in their instance and delete the local connection record."""
     try:
         resp = await api_delete(ctx, "/v1/connect", {"imperal_id": require_imperal_id(ctx)})
         if resp.get("status") == "error":
@@ -184,6 +187,7 @@ async def disconnect_vikunja(ctx, params: NoParams) -> ActionResult:
     data_model=ConnectionStatusResult,
 )
 async def get_connection_status(ctx, params: NoParams) -> ActionResult:
+    """Check whether the user has a Vikunja connected (read-only — never echoes the API token)."""
     try:
         resp = await api_get(ctx, "/v1/connection", {"imperal_id": require_imperal_id(ctx)})
         if isinstance(resp, dict) and resp.get("status") == "error":

@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from pydantic import BaseModel, Field
@@ -16,7 +17,6 @@ from app import (
     chat,
     fetch_all_pages,
     imperal_id_of,
-    is_no_connection_error,
     resolve_project_id,
 )
 from models_return import (
@@ -37,15 +37,6 @@ def _require_user(ctx) -> str | ActionResult:
     if not iid:
         return ActionResult.error("No authenticated user on context.", code=PERMISSION_DENIED)
     return iid
-
-
-def _bridge_error_msg(resp: dict, default_prefix: str) -> str:
-    if is_no_connection_error(resp):
-        return "No Vikunja connected. Connect your Vikunja in the tasks panel first."
-    detail = resp.get("detail")
-    if isinstance(detail, dict):
-        detail = detail.get("detail") or detail.get("error") or detail.get("message") or str(detail)
-    return f"{default_prefix}: {detail}"
 
 
 def _parse_subtask_titles(text: str, max_count: int) -> list[str]:
@@ -91,6 +82,7 @@ class AiBreakdownParams(BaseModel):
     data_model=AiBreakdownResult,
 )
 async def ai_breakdown_task(ctx, params: AiBreakdownParams) -> ActionResult:
+    """Break a Vikunja task into actionable subtasks using AI."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -99,7 +91,7 @@ async def ai_breakdown_task(ctx, params: AiBreakdownParams) -> ActionResult:
         # 1. Fetch parent task details.
         task = await api_get(ctx, f"/v1/tasks/{params.task_id}", {"imperal_id": imperal_id})
         if isinstance(task, dict) and task.get("status") == "error":
-            return ActionResult.error(_bridge_error_msg(task, "Couldn't fetch task"), code=TASKS_BRIDGE_ERROR)
+            return bridge_error_result(task, "Couldn't fetch task", default_code=TASKS_BRIDGE_ERROR)
 
         title = task.get("title", "")
         description = (task.get("description") or "").strip()
@@ -218,6 +210,7 @@ class AiEstimateDurationParams(BaseModel):
     data_model=AiEstimateDurationResult,
 )
 async def ai_estimate_duration(ctx, params: AiEstimateDurationParams) -> ActionResult:
+    """Estimate completion duration in minutes for a Vikunja task using AI."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -225,7 +218,7 @@ async def ai_estimate_duration(ctx, params: AiEstimateDurationParams) -> ActionR
     try:
         task = await api_get(ctx, f"/v1/tasks/{params.task_id}", {"imperal_id": imperal_id})
         if isinstance(task, dict) and task.get("status") == "error":
-            return ActionResult.error(_bridge_error_msg(task, "Couldn't fetch task"), code=TASKS_BRIDGE_ERROR)
+            return bridge_error_result(task, "Couldn't fetch task", default_code=TASKS_BRIDGE_ERROR)
 
         title = task.get("title", "")
         description = (task.get("description") or "").strip()
@@ -301,6 +294,7 @@ class AiPlanMyDayParams(BaseModel):
     data_model=AiPlanMyDayResult,
 )
 async def ai_plan_my_day(ctx, params: AiPlanMyDayParams) -> ActionResult:
+    """Generate a prioritized daily work schedule from open Vikunja tasks using AI."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -417,6 +411,7 @@ class AiProjectSummaryParams(BaseModel):
     data_model=AiProjectSummaryResult,
 )
 async def ai_project_summary(ctx, params: AiProjectSummaryParams) -> ActionResult:
+    """Generate an executive health summary for a Vikunja project using AI."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -433,14 +428,21 @@ async def ai_project_summary(ctx, params: AiProjectSummaryParams) -> ActionResul
 
         proj_resp = await api_get(ctx, f"/v1/projects/{project_id}", {"imperal_id": imperal_id})
         if isinstance(proj_resp, dict) and proj_resp.get("status") == "error":
-            return ActionResult.error(_bridge_error_msg(proj_resp, "Couldn't fetch project"), code=TASKS_BRIDGE_ERROR)
+            return bridge_error_result(proj_resp, "Couldn't fetch project", default_code=TASKS_BRIDGE_ERROR)
         project_title = proj_resp.get("title", f"Project {project_id}")
 
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         tasks = await fetch_all_pages(ctx, {"imperal_id": imperal_id, "filter": f"project_id = {project_id}"})
         total = len(tasks)
         completed = sum(1 for t in tasks if t.get("done"))
         in_progress = sum(1 for t in tasks if not t.get("done") and (t.get("percent_done", 0) > 0 or t.get("priority", 0) >= 3))
-        overdue = sum(1 for t in tasks if not t.get("done") and t.get("due_date") and t.get("due_date") < "2026-11-25T00:00:00Z")
+        overdue = sum(
+            1 for t in tasks
+            if not t.get("done")
+            and t.get("due_date")
+            and not t.get("due_date").startswith("0001")
+            and t.get("due_date") < now_iso
+        )
 
         prompt = (
             f"You are a project management executive assistant. Analyze this project status:\n"

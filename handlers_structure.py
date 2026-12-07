@@ -275,6 +275,7 @@ async def _list_projects_impl(ctx) -> ActionResult:
     data_model=CreateProjectResult,
 )
 async def create_project(ctx, params: CreateProjectParams) -> ActionResult:
+    """Create a new project (kanban board)."""
     return await _create_project_impl(ctx, params)
 
 
@@ -288,6 +289,7 @@ async def create_project(ctx, params: CreateProjectParams) -> ActionResult:
     data_model=UpdateProjectResult,
 )
 async def update_project(ctx, params: UpdateProjectParams) -> ActionResult:
+    """Update project title, description, or color."""
     return await _update_project_impl(ctx, params)
 
 
@@ -301,6 +303,7 @@ async def update_project(ctx, params: UpdateProjectParams) -> ActionResult:
     data_model=ArchiveProjectResult,
 )
 async def archive_project(ctx, params: ArchiveProjectParams) -> ActionResult:
+    """Archive a project (is_archived=true) — hide from active views but keep data."""
     return await _archive_project_impl(ctx, params)
 
 
@@ -314,6 +317,7 @@ async def archive_project(ctx, params: ArchiveProjectParams) -> ActionResult:
     data_model=DeleteProjectResult,
 )
 async def delete_project(ctx, params: DeleteProjectParams) -> ActionResult:
+    """Permanently delete a project with all its tasks."""
     return await _delete_project_impl(ctx, params)
 
 
@@ -328,6 +332,7 @@ async def delete_project(ctx, params: DeleteProjectParams) -> ActionResult:
     data_model=ListLabelsResult,
 )
 async def list_labels(ctx, params: NoParams) -> ActionResult:
+    """List all labels on this Vikunja instance."""
     return await _list_labels_impl(ctx)
 
 
@@ -341,6 +346,7 @@ async def list_labels(ctx, params: NoParams) -> ActionResult:
     data_model=CreateLabelResult,
 )
 async def create_label(ctx, params: CreateLabelParams) -> ActionResult:
+    """Create a new label with title and optional hex color."""
     return await _create_label_impl(ctx, params)
 
 
@@ -354,6 +360,7 @@ async def create_label(ctx, params: CreateLabelParams) -> ActionResult:
     data_model=DeleteLabelResult,
 )
 async def delete_label(ctx, params: DeleteLabelParams) -> ActionResult:
+    """Permanently delete a label — removes it from all tasks."""
     return await _delete_label_impl(ctx, params)
 
 
@@ -368,6 +375,7 @@ async def delete_label(ctx, params: DeleteLabelParams) -> ActionResult:
     data_model=ListProjectsResult,
 )
 async def list_projects(ctx, params: NoParams) -> ActionResult:
+    """List all active (non-archived) projects."""
     return await _list_projects_impl(ctx)
 
 
@@ -446,6 +454,7 @@ def _match_by_name(items: list[dict], name: str, title_key: str = "title") -> di
     data_model=ListProjectBucketsResult,
 )
 async def list_project_buckets(ctx, params: ListProjectBucketsParams) -> ActionResult:
+    """List kanban columns (buckets) for a project — their names, IDs, and task counts."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -512,6 +521,7 @@ async def list_project_buckets(ctx, params: ListProjectBucketsParams) -> ActionR
     data_model=GetBucketTasksResult,
 )
 async def get_bucket_tasks(ctx, params: GetBucketTasksParams) -> ActionResult:
+    """Get tasks from a specific kanban bucket/column."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -646,6 +656,7 @@ class CountTasksParams(BaseModel):
     data_model=CountTasksPerBucketResult,
 )
 async def count_tasks_per_bucket(ctx, params: CountTasksParams) -> ActionResult:
+    """Count tasks in every kanban bucket for a project — returns per-bucket totals (total, done, pending) and project-level totals."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -730,6 +741,7 @@ class RenameBucketParams(BaseModel):
     data_model=RenameBucketResult,
 )
 async def rename_bucket(ctx, params: RenameBucketParams) -> ActionResult:
+    """Rename a kanban bucket (column) or update its WIP limit."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -776,6 +788,7 @@ async def rename_bucket(ctx, params: RenameBucketParams) -> ActionResult:
     data_model=CreateBucketResult,
 )
 async def create_bucket(ctx, params: CreateBucketParams) -> ActionResult:
+    """Create a new kanban column (bucket) in a project."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -822,6 +835,7 @@ async def create_bucket(ctx, params: CreateBucketParams) -> ActionResult:
     data_model=DeleteBucketResult,
 )
 async def delete_bucket(ctx, params: DeleteBucketParams) -> ActionResult:
+    """Delete a kanban column (bucket) from a project."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -896,6 +910,7 @@ class ListProjectTasksParams(BaseModel):
     data_model=ListProjectTasksResult,
 )
 async def list_project_tasks(ctx, params: ListProjectTasksParams) -> ActionResult:
+    """List tasks in a specific project (paginated — default 50/page, max 200)."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -979,6 +994,7 @@ class GetProjectParams(BaseModel):
     data_model=ProjectEntity,
 )
 async def get_project(ctx, params: GetProjectParams) -> ActionResult:
+    """Get metadata for a single project — id, title, description, color, archived status."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id

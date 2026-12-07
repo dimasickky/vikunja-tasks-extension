@@ -533,6 +533,7 @@ async def _delete_task_impl(ctx, params: DeleteTaskParams) -> ActionResult:
     data_model=CreateTaskResult,
 )
 async def create_task(ctx, params: CreateTaskParams) -> ActionResult:
+    """Create a new task in a project."""
     return await _create_task_impl(ctx, params)
 
 
@@ -547,6 +548,7 @@ async def create_task(ctx, params: CreateTaskParams) -> ActionResult:
     data_model=UpdateTaskResult,
 )
 async def update_task(ctx, params: UpdateTaskParams) -> ActionResult:
+    """Update any fields of a task (title, description, due_date, priority, percent_done, bucket, etc.)."""
     return await _update_task_impl(ctx, params)
 
 
@@ -561,6 +563,7 @@ async def update_task(ctx, params: UpdateTaskParams) -> ActionResult:
     data_model=TaskStatusResult,
 )
 async def complete_task(ctx, params: CompleteTaskParams) -> ActionResult:
+    """Mark a task as done (done=true, percent_done=1.0)."""
     return await _complete_task_impl(ctx, params)
 
 
@@ -575,6 +578,7 @@ async def complete_task(ctx, params: CompleteTaskParams) -> ActionResult:
     data_model=TaskStatusResult,
 )
 async def uncomplete_task(ctx, params: UncompleteTaskParams) -> ActionResult:
+    """Reopen a task — mark it as not done (done=false, percent_done=0)."""
     return await _uncomplete_task_impl(ctx, params)
 
 
@@ -589,6 +593,7 @@ async def uncomplete_task(ctx, params: UncompleteTaskParams) -> ActionResult:
     data_model=DeleteTaskResult,
 )
 async def delete_task(ctx, params: DeleteTaskParams) -> ActionResult:
+    """Permanently delete a task."""
     return await _delete_task_impl(ctx, params)
 
 
@@ -628,6 +633,7 @@ class DeleteTasksParams(BaseModel):
     data_model=BulkDeleteResult,
 )
 async def delete_tasks(ctx, params: DeleteTasksParams) -> ActionResult:
+    """Delete multiple tasks at once."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -855,6 +861,7 @@ async def uncomplete_tasks(ctx, params: CompleteTasksParams) -> ActionResult:
     data_model=CreateSubtaskResult,
 )
 async def create_subtask(ctx, params: CreateSubtaskParams) -> ActionResult:
+    """Create a subtask under a parent task."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -885,6 +892,7 @@ async def create_subtask(ctx, params: CreateSubtaskParams) -> ActionResult:
     data_model=ListSubtasksResult,
 )
 async def list_subtasks(ctx, params: ListSubtasksParams) -> ActionResult:
+    """List all subtasks of a given task, including their done/pending status."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -922,6 +930,7 @@ async def list_subtasks(ctx, params: ListSubtasksParams) -> ActionResult:
     data_model=ToggleChecklistResult,
 )
 async def toggle_checklist_item(ctx, params: ToggleChecklistItemParams) -> ActionResult:
+    """Check or uncheck a TipTap checklist item in a task description."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -969,6 +978,7 @@ async def toggle_checklist_item(ctx, params: ToggleChecklistItemParams) -> Actio
     data_model=GetChecklistResult,
 )
 async def get_checklist(ctx, params: GetChecklistParams) -> ActionResult:
+    """Get all checklist items embedded in a task's description (TipTap taskList)."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -1007,6 +1017,7 @@ async def get_checklist(ctx, params: GetChecklistParams) -> ActionResult:
     data_model=AddChecklistItemResult,
 )
 async def add_checklist_item(ctx, params: AddChecklistItemParams) -> ActionResult:
+    """Add a new checklist item to a task's description."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -1054,6 +1065,7 @@ async def add_checklist_item(ctx, params: AddChecklistItemParams) -> ActionResul
     data_model=DeleteChecklistItemResult,
 )
 async def delete_checklist_item(ctx, params: DeleteChecklistItemParams) -> ActionResult:
+    """Remove a checklist item from a task's description by its 0-based index."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -1105,6 +1117,7 @@ class GetTaskParams(BaseModel):
     data_model=TaskEntity,
 )
 async def get_task(ctx, params: GetTaskParams) -> ActionResult:
+    """Get full details of a single task by ID: title, description, done status, due date, priority, assignees, labels, and project."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id

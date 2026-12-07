@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.47.1 — 2026-12-07 — Omnisearch Fix, Structured Error Handling & SDK 6.18.1 Validation
+
+### Fixed
+- **Omnisearch Query Parameter (`app.py`)**: Fixed `search_provider_tasks` passing `"search"` instead of `"s"` to `/v1/tasks/all`, restoring global Cmd+K task search against `vikunja-bridge`.
+- **Dynamic Overdue Calculation (`handlers_ai.py`)**: Replaced hardcoded overdue date cutoff in `ai_project_summary` with live UTC timestamp and proper filtering of Vikunja zero-dates (`0001-...`).
+- **Structured `needs_human` Errors in AI Tools (`handlers_ai.py`)**: Switched `ai_breakdown_task`, `ai_estimate_duration`, and `ai_project_summary` from plain error strings to `bridge_error_result`, preserving `AUTH_EXPIRED` and `needs_human` recovery metadata on disconnected instances.
+
+### Improved
+- **SDK 6.18.1 Zero-Warning Validation**: Added docstrings to all `@chat.function` handlers across `handlers_*.py` (0 errors, 0 warnings under `imperal validate`) and regenerated `imperal.json`.
+- **Regression Tests**: Added tests covering `needs_human` propagation in AI handlers and `"s"` search parameter in `search_provider_tasks`.
+
 ## v3.47.0 — 2026-11-25 — SDK 6.9.0, AI Powerhouse & Native Checklists
 
 ### Added

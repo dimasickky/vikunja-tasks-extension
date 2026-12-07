@@ -165,6 +165,7 @@ async def _mention_user_impl(ctx, params: MentionUserParams) -> ActionResult:
     data_model=CommentResult,
 )
 async def add_comment(ctx, params: AddCommentParams) -> ActionResult:
+    """Add a comment to a task (markdown supported)."""
     return await _add_comment_impl(ctx, params)
 
 
@@ -182,6 +183,7 @@ async def add_comment(ctx, params: AddCommentParams) -> ActionResult:
     data_model=MentionCommentResult,
 )
 async def mention_user(ctx, params: MentionUserParams) -> ActionResult:
+    """Mention a user in a task comment."""
     return await _mention_user_impl(ctx, params)
 
 
@@ -192,6 +194,7 @@ async def mention_user(ctx, params: MentionUserParams) -> ActionResult:
     data_model=ListCommentsResult,
 )
 async def list_comments(ctx, params: ListCommentsParams) -> ActionResult:
+    """List all comments on a task."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -229,6 +232,7 @@ async def list_comments(ctx, params: ListCommentsParams) -> ActionResult:
     data_model=CommentRefResult,
 )
 async def update_comment(ctx, params: UpdateCommentParams) -> ActionResult:
+    """Edit the text of an existing comment on a task."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -257,6 +261,7 @@ async def update_comment(ctx, params: UpdateCommentParams) -> ActionResult:
     data_model=CommentRefResult,
 )
 async def delete_comment(ctx, params: DeleteCommentParams) -> ActionResult:
+    """Permanently delete a comment from a task."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -313,6 +318,7 @@ async def _run_comment_batch(ctx, sem: asyncio.Semaphore, task_id: int, items: l
     data_model=BulkCommentResult,
 )
 async def delete_comments(ctx, params: DeleteCommentsParams) -> ActionResult:
+    """Delete MULTIPLE comments on a task at once."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id
@@ -389,6 +395,7 @@ async def delete_comments(ctx, params: DeleteCommentsParams) -> ActionResult:
     data_model=BulkCommentResult,
 )
 async def add_comments(ctx, params: AddCommentsParams) -> ActionResult:
+    """Add MULTIPLE comments to a task at once, in order."""
     imperal_id = _require_user(ctx)
     if isinstance(imperal_id, ActionResult):
         return imperal_id

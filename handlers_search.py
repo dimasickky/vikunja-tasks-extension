@@ -111,6 +111,7 @@ async def _list_my_tasks_impl(ctx, params: ListMyTasksParams) -> ActionResult:
     data_model=TaskListResult,
 )
 async def list_my_tasks(ctx, params: ListMyTasksParams) -> ActionResult:
+    """List tasks with optional Vikunja filter syntax."""
     return await _list_my_tasks_impl(ctx, params)
 
 
@@ -121,6 +122,7 @@ async def list_my_tasks(ctx, params: ListMyTasksParams) -> ActionResult:
     data_model=TaskListResult,
 )
 async def list_overdue(ctx, params: NoParams) -> ActionResult:
+    """List all overdue tasks (done=false AND due_date in the past)."""
     return await _list_my_tasks_impl(
         ctx, ListMyTasksParams(filter="done = false && due_date < now", sort_by="due_date"),
     )
@@ -133,6 +135,7 @@ async def list_overdue(ctx, params: NoParams) -> ActionResult:
     data_model=TaskListResult,
 )
 async def list_today(ctx, params: NoParams) -> ActionResult:
+    """List tasks due today (done=false AND due_date between start-of-day and end-of-day)."""
     return await _list_my_tasks_impl(
         ctx, ListMyTasksParams(
             filter="done = false && due_date >= now/d && due_date < now/d+1d",
@@ -148,6 +151,7 @@ async def list_today(ctx, params: NoParams) -> ActionResult:
     data_model=TaskListResult,
 )
 async def list_upcoming(ctx, params: NoParams) -> ActionResult:
+    """List tasks due in the next 7 days (done=false AND due_date between now and now+7d)."""
     return await _list_my_tasks_impl(
         ctx, ListMyTasksParams(
             filter="done = false && due_date >= now && due_date < now+7d",
@@ -178,6 +182,7 @@ class FindTaskParams(BaseModel):
     data_model=FindTaskResult,
 )
 async def find_task(ctx, params: FindTaskParams) -> ActionResult:
+    """Search tasks by title substring."""
     result = await _list_my_tasks_impl(
         ctx, ListMyTasksParams(search=params.query, per_page=20),
     )
@@ -210,6 +215,7 @@ async def find_task(ctx, params: FindTaskParams) -> ActionResult:
     data_model=TaskListResult,
 )
 async def filter_tasks(ctx, params: FilterTasksParams) -> ActionResult:
+    """Filter tasks with Vikunja expression."""
     return await _list_my_tasks_impl(
         ctx, ListMyTasksParams(
             filter=params.filter,  # None = no filter = all tasks

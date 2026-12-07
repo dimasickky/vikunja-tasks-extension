@@ -129,3 +129,47 @@ async def test_ai_project_summary_success(monkeypatch):
     assert data["total_tasks"] == 2
     assert data["completed_tasks"] == 1
     assert "Executive Briefing" in data["summary_markdown"]
+
+
+@pytest.mark.asyncio
+async def test_ai_handlers_no_connection_returns_needs_human(monkeypatch):
+    from handlers_ai import AiBreakdownParams, ai_breakdown_task
+
+    ctx = MockContext()
+
+    async def fake_api_get(c, path, params=None):
+        return {"status": "error", "code": "no_connection", "detail": "No Vikunja connected"}
+
+    monkeypatch.setattr("handlers_ai.api_get", fake_api_get)
+
+    for res in [
+        await ai_breakdown_task(ctx, AiBreakdownParams(task_id=1)),
+        await ai_estimate_duration(ctx, AiEstimateDurationParams(task_id=1)),
+        await ai_project_summary(ctx, AiProjectSummaryParams(project_id=5)),
+    ]:
+        assert res.status == "error"
+        assert res.error_code == "AUTH_EXPIRED"
+        assert res.to_dict().get("needs_human", {}).get("kind") == "means"
+
+
+@pytest.mark.asyncio
+async def test_search_provider_tasks_uses_s_param(monkeypatch):
+    from app import search_provider_tasks
+
+    ctx = MockContext()
+    captured = {}
+
+    async def fake_api_get(c, path, params=None):
+        captured["path"] = path
+        captured["params"] = params
+        return [{"id": 42, "title": "Fix deploy", "done": False, "priority": 3}]
+
+    monkeypatch.setattr("app.api_get", fake_api_get)
+
+    results = await search_provider_tasks(ctx, "deploy")
+    assert captured["path"] == "/v1/tasks/all"
+    assert captured["params"]["s"] == "deploy"
+    assert "search" not in captured["params"]
+    assert len(results) == 1
+    assert results[0].id == "42"
+

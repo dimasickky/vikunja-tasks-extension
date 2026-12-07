@@ -37,8 +37,10 @@ log = logging.getLogger("tasks.panels")
         "on_event:tasks.connection.created,tasks.connection.deleted,"
         "tasks.task.created,tasks.task.updated,tasks.task.completed,"
         "tasks.task.uncompleted,tasks.task.deleted,"
+        "tasks.tasks.deleted,tasks.tasks.completed,tasks.tasks.reopened,"
+        "tasks.task.notifications_enabled,tasks.task.notifications_disabled,"
         "tasks.project.created,tasks.project.updated,"
-        "tasks.project.archived,tasks.project.deleted"
+        "tasks.project.archived,tasks.project.deleted,tasks.projects.deleted"
     ),
 )
 async def tasks_sidebar(ctx, view: str = "main", active_project_id: str = "", **kwargs):

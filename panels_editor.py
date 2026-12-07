@@ -1,15 +1,14 @@
-"""tasks · Kanban board panel (slot=center, UIKit-Next, SDK 6.18.1).
+"""tasks · Kanban board panel (slot=center, deployer-safe DUI).
 
-Renders project tasks grouped by bucket. Uses Vikunja native Kanban view —
-one view per project, auto-created by Vikunja with default_bucket_id and
-done_bucket_id. Tasks with bucket_id = done_bucket_id are marked done.
+Renders project tasks grouped by Vikunja Kanban columns using interactive
+ui.Card Kanban cards, a Drag & Drop + Bulk selection view, and a sortable
+ui.DataTable view.
 
 Board views:
-  - view=today     → filter_tasks by due today
-  - view=upcoming  → filter_tasks by due in 7d
-  - view=overdue   → filter_tasks by overdue
-  - project_id=N   → show project N's Kanban (default)
-  - empty          → show onboarding / first project prompt
+  - task_id=N / mode=new  → task detail / create form (delegated to panels_task)
+  - view=today|upcoming|overdue → smart views (Cards, List & Bulk, Table)
+  - project_id=N          → project Kanban board (Board, In Progress, Urgent, Drag & Bulk, Table)
+  - mode=new_bucket|edit_bucket|confirm_delete_bucket → column management forms
 """
 from __future__ import annotations
 
@@ -20,142 +19,42 @@ from typing import Any
 from imperal_sdk import ui
 
 from app import ext, api_get, imperal_id_of, is_no_connection_error
+from _board_cards import (
+    build_compact_item,
+    build_kanban_card,
+    build_tasks_table,
+    collect_child_task_ids,
+    is_task_overdue,
+    is_task_urgent,
+    split_top_and_children,
+)
 from panels_task import render_task_detail, _parse_checklist  # noqa: F401 — re-exported
 
 log = logging.getLogger("tasks.board")
 
-
-# ─── Helpers ───────────────────────────────────────────────────────────── #
-
-def _priority_info(p: int) -> tuple[str, str, str]:
-    """Return (label, color, icon) for a given priority level."""
-    return {
-        0: ("", "gray", ""),
-        1: ("Low", "blue", "ArrowDown"),
-        2: ("Medium", "yellow", "Minus"),
-        3: ("High", "amber", "ArrowUp"),
-        4: ("Urgent", "red", "AlertCircle"),
-        5: ("Critical", "red", "Flame"),
-    }.get(p, ("", "gray", ""))
+# Backwards-compatible alias for tests/importers
+_task_card = build_compact_item
 
 
-def _priority_label(p: int) -> str:
-    label, _, _ = _priority_info(p)
-    return label.lower()
-
-
-def _due_badge(task: dict) -> str | None:
-    d = task.get("due_date") or ""
-    if not d or d.startswith("0001-"):
-        return None
-    return d[:10]
-
-
-def _collect_child_task_ids(all_tasks: list[dict]) -> set[int]:
-    """Set of task ids that appear as `related_tasks.subtask` of any task in the list."""
-    child_ids: set[int] = set()
-    for t in all_tasks:
-        for s in (t.get("related_tasks") or {}).get("subtask") or []:
-            sid = s.get("id")
-            if sid:
-                child_ids.add(sid)
-    return child_ids
-
-
-def _split_top_and_children(tasks: list[dict], child_ids: set[int]) -> tuple[list[dict], list[dict]]:
-    top = [t for t in tasks if t["id"] not in child_ids]
-    children = [t for t in tasks if t["id"] in child_ids]
-    return top, children
-
-
-def _subtasks_section(children: list[dict]) -> Any:
+def _subtasks_section(
+    children: list[dict],
+    buckets: list[dict] | None = None,
+    current_bucket_id: int | None = None,
+    today_str: str | None = None,
+    use_cards: bool = False,
+) -> Any:
     sub_done = sum(1 for c in children if c.get("done"))
+    if use_cards:
+        nodes = [
+            build_kanban_card(c, buckets=buckets, current_bucket_id=current_bucket_id, today_str=today_str)
+            for c in children
+        ]
+    else:
+        nodes = [build_compact_item(c, today_str=today_str) for c in children]
     return ui.Section(
         title=f"Subtasks ({sub_done}/{len(children)})",
         collapsible=True,
-        children=[_task_card(c) for c in children],
-    )
-
-
-def _task_card(task: dict) -> Any:
-    title = task.get("title", "?")
-    tid = task["id"]
-    prio = task.get("priority", 0)
-    due = _due_badge(task)
-    done = task.get("done", False)
-    pct = task.get("percent_done", 0.0)
-
-    subtasks = (task.get("related_tasks") or {}).get("subtask") or []
-    sub_total = len(subtasks)
-    sub_done = sum(1 for s in subtasks if s.get("done"))
-
-    prio_label, prio_color, _ = _priority_info(prio)
-
-    meta_parts: list[str] = []
-    if due:
-        meta_parts.append(f"Due {due}")
-    if prio > 0 and prio_label:
-        meta_parts.append(prio_label)
-    if sub_total:
-        meta_parts.append(f"{sub_done}/{sub_total} subtasks")
-
-    is_overdue = False
-    if due and not done:
-        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        is_overdue = due < today_str
-
-    badge = None
-    if is_overdue:
-        badge = ui.Badge(label="Overdue", color="red")
-    elif prio >= 4:
-        badge = ui.Badge(label=prio_label, color="red")
-    elif prio == 3:
-        badge = ui.Badge(label=prio_label, color="amber")
-    elif prio in (1, 2):
-        badge = ui.Badge(label=prio_label, color=prio_color)
-    elif sub_total and not done:
-        color = "green" if sub_done == sub_total else "blue"
-        badge = ui.Badge(label=f"{sub_done}/{sub_total}", color=color)
-    elif not done and pct > 0:
-        badge = ui.Badge(label=f"{int(pct * 100)}%", color="blue")
-    elif done:
-        badge = ui.Badge(label="Done", color="green")
-
-    assignees = task.get("assignees") or []
-    avatar = None
-    if assignees:
-        first = assignees[0].get("username", "?")
-        avatar = ui.Avatar(fallback=first[:1].upper())
-        if len(assignees) > 1:
-            meta_parts.append(f"@{first} +{len(assignees) - 1}")
-        else:
-            meta_parts.append(f"@{first}")
-
-    quick_actions = [
-        {
-            "icon": "RotateCcw" if done else "Check",
-            "label": "Reopen" if done else "Complete",
-            "on_click": ui.Call("uncomplete_task" if done else "complete_task", task_id=tid),
-        },
-    ]
-
-    return ui.ListItem(
-        id=str(tid),
-        title=title,
-        subtitle=" · ".join(meta_parts) if meta_parts else "",
-        icon="AlertTriangle" if is_overdue else ("CheckCircle2" if done else "Circle"),
-        badge=badge,
-        avatar=avatar,
-        draggable=True,
-        actions=quick_actions,
-        on_click=ui.Call(
-            "__panel__editor",
-            note_id=str(tid),
-            task_id=str(tid),
-            mode="",
-            bucket_id="",
-            view="",
-        ),
+        children=nodes,
     )
 
 
@@ -170,6 +69,14 @@ async def _find_kanban_view(ctx, imperal_id: str, project_id: int) -> dict | Non
     return None
 
 
+def _bulk_task_actions() -> list[dict[str, Any]]:
+    return [
+        {"label": "Complete", "icon": "Check", "action": ui.Call("complete_tasks")},
+        {"label": "Reopen", "icon": "RotateCcw", "action": ui.Call("uncomplete_tasks")},
+        {"label": "Delete", "icon": "Trash2", "action": ui.Call("delete_tasks")},
+    ]
+
+
 # ─── Panel ─────────────────────────────────────────────────────────────── #
 
 @ext.panel(
@@ -178,14 +85,22 @@ async def _find_kanban_view(ctx, imperal_id: str, project_id: int) -> dict | Non
     title="Board",
     icon="Kanban",
     refresh=(
-        "on_event:tasks.task.created,tasks.task.updated,tasks.task.completed,"
+        "on_event:tasks.connection.created,tasks.connection.deleted,"
+        "tasks.task.created,tasks.task.updated,tasks.task.completed,"
         "tasks.task.uncompleted,tasks.task.deleted,"
-        "tasks.task.moved,tasks.task.bucket_changed,tasks.task.due_changed,"
-        "tasks.task.priority_changed,tasks.task.commented,tasks.task.mentioned,"
+        "tasks.tasks.deleted,tasks.tasks.completed,tasks.tasks.reopened,"
+        "tasks.task.moved,tasks.task.bucket_changed,tasks.tasks.bucket_changed,"
+        "tasks.task.due_changed,tasks.task.priority_changed,"
+        "tasks.task.commented,tasks.task.mentioned,"
+        "tasks.task.comment_updated,tasks.task.comment_deleted,"
+        "tasks.task.comments_added,tasks.task.comments_deleted,"
         "tasks.task.labeled,tasks.task.unlabeled,"
+        "tasks.label.created,tasks.label.deleted,"
         "tasks.task.assigned,tasks.task.unassigned,"
+        "tasks.task.attachment_uploaded,tasks.task.attachment_deleted,"
+        "tasks.task.attachments_deleted,"
         "tasks.project.created,tasks.project.updated,"
-        "tasks.project.archived,tasks.project.deleted"
+        "tasks.project.archived,tasks.project.deleted,tasks.projects.deleted"
     ),
 )
 async def tasks_board(
@@ -202,6 +117,12 @@ async def tasks_board(
 
     if not imperal_id:
         return ui.Empty(message="Sign in to use tasks.", icon="UserX")
+
+    # DataTable on_row_click sends the clicked row dict in kwargs["row"]
+    if not task_id and isinstance(kwargs.get("row"), dict):
+        row_id = kwargs["row"].get("id")
+        if row_id is not None and str(row_id).strip():
+            task_id = str(row_id).strip()
 
     # ── Task detail / create form ─────────────────────────────────────
     if task_id or mode == "new":
@@ -237,7 +158,7 @@ async def tasks_board(
 
 
 async def _render_smart_view(ctx, imperal_id: str, view: str) -> Any:
-    """Single-column tasks view for today / upcoming / overdue smart views."""
+    """Smart views (Today / Upcoming / Overdue) with Cards, List & Bulk, and Table tabs."""
     filters = {
         "today": "done = false && due_date >= now/d && due_date < now/d+1d",
         "upcoming": "done = false && due_date >= now && due_date < now+7d",
@@ -271,10 +192,11 @@ async def _render_smart_view(ctx, imperal_id: str, view: str) -> Any:
                 icon="CheckCircle2",
                 action=ui.Call("__panel__editor", note_id="new", mode="new", project_id=""),
             ),
-        ], gap=3)
+        ], direction="v", gap=3)
 
-    child_ids = _collect_child_task_ids(tasks)
-    top, children = _split_top_and_children(tasks, child_ids)
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    child_ids = collect_child_task_ids(tasks)
+    top, children = split_top_and_children(tasks, child_ids)
 
     urgent_count = sum(1 for t in top if (t.get("priority") or 0) >= 4)
     high_count = sum(1 for t in top if (t.get("priority") or 0) == 3)
@@ -284,32 +206,66 @@ async def _render_smart_view(ctx, imperal_id: str, view: str) -> Any:
         ui.Stat(label="High Priority", value=high_count, icon="ArrowUp", color="amber" if high_count else "gray"),
     ], columns=3)
 
-    body_children: list[Any] = []
+    # Cards tab
+    cards_children: list[Any] = []
     if top:
-        body_children.append(ui.List(
-            items=[_task_card(t) for t in top],
+        cards_children.append(
+            ui.Grid(
+                [build_kanban_card(t, today_str=today_str) for t in top],
+                columns=2,
+                gap=3,
+            )
+        )
+    if children:
+        cards_children.append(_subtasks_section(children, today_str=today_str, use_cards=True))
+
+    # Compact list + bulk actions tab
+    list_children: list[Any] = []
+    if top:
+        list_children.append(ui.List(
+            items=[build_compact_item(t, today_str=today_str) for t in top],
             searchable=True,
             selectable=True,
-            bulk_actions=[
-                {"label": "Delete", "icon": "Trash2", "action": ui.Call("delete_tasks")},
-            ],
+            bulk_actions=_bulk_task_actions(),
         ))
     if children:
-        body_children.append(_subtasks_section(children))
+        list_children.append(_subtasks_section(children, today_str=today_str, use_cards=False))
+
+    smart_tabs = ui.Tabs(
+        tabs=[
+            {
+                "id": "cards",
+                "label": f"Cards ({len(top)})",
+                "content": ui.Stack(cards_children, direction="v", gap=3) if cards_children
+                else ui.Text("—", variant="caption"),
+            },
+            {
+                "id": "list",
+                "label": "List & Bulk",
+                "content": ui.Card(
+                    title=f"{title} ({len(top)})",
+                    content=ui.Stack(list_children, direction="v", gap=2) if list_children
+                    else ui.Text("—", variant="caption"),
+                ),
+            },
+            {
+                "id": "table",
+                "label": "Table",
+                "content": build_tasks_table(top, today_str=today_str),
+            },
+        ],
+        default_tab=0,
+    )
 
     return ui.Stack([
         _header(title, subtitle=subtitle, icon=icon, count=len(top)),
         stats_strip,
-        ui.Card(
-            title=f"{title} ({len(top)})",
-            content=ui.Stack(children=body_children, gap=2) if body_children
-            else ui.Text("—", variant="caption"),
-        ),
-    ], gap=3)
+        smart_tabs,
+    ], direction="v", gap=3)
 
 
 async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
-    """Kanban board for a specific project."""
+    """Kanban board for a specific project with interactive cards, Drag & Bulk, and Table views."""
     project = await api_get(ctx, f"/v1/projects/{project_id}", {"imperal_id": imperal_id})
     if isinstance(project, dict) and project.get("status") == "error":
         if is_no_connection_error(project):
@@ -341,32 +297,26 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
     if not isinstance(buckets, list):
         buckets = []
 
-    all_tasks = [t for b in buckets for t in (b.get("tasks") or [])]
-    child_ids = _collect_child_task_ids(all_tasks)
+    bucket_names: dict[int, str] = {}
+    all_tasks: list[dict] = []
+    for b in buckets:
+        bid = b.get("id")
+        if bid is not None:
+            bucket_names[bid] = b.get("title", f"Column #{bid}")
+        for t in (b.get("tasks") or []):
+            if bid is not None and not t.get("bucket_id"):
+                t = {**t, "bucket_id": bid}
+            all_tasks.append(t)
+
+    child_ids = collect_child_task_ids(all_tasks)
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     # ── Project statistics banner ─────────────────────────────────────
     total_tasks = len(all_tasks)
-    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     done_count = sum(1 for t in all_tasks if t.get("done"))
     open_count = total_tasks - done_count
-    overdue_count = sum(
-        1 for t in all_tasks
-        if not t.get("done")
-        and t.get("due_date")
-        and not t.get("due_date").startswith("0001-")
-        and t.get("due_date")[:10] < today_str
-    )
-    urgent_count = sum(
-        1 for t in all_tasks
-        if not t.get("done") and (
-            t.get("priority", 0) >= 4
-            or (
-                t.get("due_date")
-                and not t.get("due_date").startswith("0001-")
-                and t.get("due_date")[:10] < today_str
-            )
-        )
-    )
+    overdue_count = sum(1 for t in all_tasks if is_task_overdue(t, today_str))
+    urgent_count = sum(1 for t in all_tasks if is_task_urgent(t, today_str))
 
     stats_items: list[Any] = []
     if total_tasks > 0:
@@ -387,7 +337,78 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
             ),
         ])
 
-    def _render_columns_for_filter(filter_mode: str) -> Any:
+    def _column_toolbar(bid: Any, btitle: str, wip_limit: int, count: int) -> Any:
+        col_menu = ui.Menu(
+            items=[
+                {
+                    "label": "Rename / WIP limit",
+                    "icon": "Pencil",
+                    "on_click": ui.Call(
+                        "__panel__editor",
+                        note_id="bucket_manage",
+                        project_id=str(project_id),
+                        mode="edit_bucket",
+                        bucket_id=str(bid),
+                        bucket_title=btitle,
+                    ),
+                },
+                {"separator": True},
+                {
+                    "label": "Delete column",
+                    "icon": "Trash2",
+                    "on_click": ui.Call(
+                        "__panel__editor",
+                        note_id="bucket_manage",
+                        project_id=str(project_id),
+                        mode="confirm_delete_bucket",
+                        bucket_id=str(bid),
+                        bucket_title=btitle,
+                    ),
+                },
+            ],
+            trigger=ui.Button("", icon="MoreHorizontal", variant="ghost", size="sm"),
+        )
+        left_items: list[Any] = [
+            ui.Button(
+                "+ Task",
+                icon="Plus",
+                size="sm",
+                variant="secondary",
+                on_click=ui.Call(
+                    "__panel__editor",
+                    note_id="new",
+                    mode="new",
+                    project_id=str(project_id),
+                    bucket_id=str(bid),
+                ),
+            ),
+        ]
+        if wip_limit > 0:
+            over_wip = count > wip_limit
+            left_items.append(
+                ui.Badge(
+                    label=f"WIP {count}/{wip_limit}",
+                    color="red" if over_wip else "amber",
+                )
+            )
+        return ui.Stack(
+            [
+                ui.Stack(left_items, direction="h", gap=1, align="center", wrap=True),
+                col_menu,
+            ],
+            direction="h",
+            justify="between",
+            align="center",
+        )
+
+    def _filter_bucket_tasks(raw_tasks: list[dict], filter_mode: str) -> list[dict]:
+        if filter_mode == "in_progress":
+            return [t for t in raw_tasks if not t.get("done")]
+        if filter_mode == "urgent":
+            return [t for t in raw_tasks if is_task_urgent(t, today_str)]
+        return raw_tasks
+
+    def _render_card_columns(filter_mode: str) -> Any:
         if not buckets:
             return ui.Empty(
                 message="This project has no Kanban columns yet. Add your first column to organize tasks.",
@@ -400,109 +421,50 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
                 ),
             )
 
-        cols = []
+        cols: list[Any] = []
         matching_total = 0
         for b in buckets:
             btitle = b.get("title", "?")
             bid = b.get("id")
+            wip_limit = int(b.get("limit") or 0)
             raw_tasks = b.get("tasks") or []
-
-            if filter_mode == "in_progress":
-                b_tasks = [t for t in raw_tasks if not t.get("done")]
-            elif filter_mode == "urgent":
-                b_tasks = [
-                    t for t in raw_tasks
-                    if not t.get("done") and (
-                        t.get("priority", 0) >= 4
-                        or (
-                            t.get("due_date")
-                            and not t.get("due_date").startswith("0001-")
-                            and t.get("due_date")[:10] < today_str
-                        )
-                    )
-                ]
-            else:
-                b_tasks = raw_tasks
-
+            b_tasks = _filter_bucket_tasks(raw_tasks, filter_mode)
             matching_total += len(b_tasks)
-            top, children = _split_top_and_children(b_tasks, child_ids)
+            top, children = split_top_and_children(b_tasks, child_ids)
 
-            action_row = ui.Stack([
-                ui.Button(
-                    "+ Task",
-                    icon="Plus",
-                    size="sm",
-                    variant="secondary",
-                    on_click=ui.Call(
-                        "__panel__editor",
-                        note_id="new",
-                        mode="new",
-                        project_id=str(project_id),
-                        bucket_id=str(bid),
-                    ),
-                ),
-                ui.Button(
-                    "Rename",
-                    icon="Pencil",
-                    size="sm",
-                    variant="ghost",
-                    on_click=ui.Call(
-                        "__panel__editor",
-                        note_id="bucket_manage",
-                        project_id=str(project_id),
-                        mode="edit_bucket",
-                        bucket_id=str(bid),
-                        bucket_title=btitle,
-                    ),
-                ),
-                ui.Button(
-                    "Delete",
-                    icon="Trash2",
-                    size="sm",
-                    variant="ghost",
-                    on_click=ui.Call(
-                        "__panel__editor",
-                        note_id="bucket_manage",
-                        project_id=str(project_id),
-                        mode="confirm_delete_bucket",
-                        bucket_id=str(bid),
-                        bucket_title=btitle,
-                    ),
-                ),
-            ], direction="h", gap=1, wrap=True)
-
-            drop_target = ui.ListItem(
-                id=f"dropzone_{bid}",
-                title=f"Drop task → {btitle}",
-                icon="MoveDown",
-                droppable=True,
-                on_drop=ui.Call("move_to_bucket", bucket_id=bid),
-            )
-            bucket_body: list[Any] = [
-                action_row,
-                ui.List(items=[drop_target]),
-            ]
+            bucket_body: list[Any] = [_column_toolbar(bid, btitle, wip_limit, len(raw_tasks))]
             if top:
-                bucket_body.append(ui.List(
-                    items=[_task_card(t) for t in top],
-                    searchable=len(top) > 5,
-                    selectable=True,
-                    bulk_actions=[
-                        {"label": "Delete", "icon": "Trash2", "action": ui.Call("delete_tasks")},
-                    ],
-                ))
+                bucket_body.extend(
+                    build_kanban_card(
+                        t,
+                        buckets=buckets,
+                        current_bucket_id=bid,
+                        today_str=today_str,
+                    )
+                    for t in top
+                )
             elif not children:
                 bucket_body.append(ui.Empty(
                     message="No tasks in this column.",
                     icon="CheckCircle2",
                 ))
             if children:
-                bucket_body.append(_subtasks_section(children))
+                bucket_body.append(
+                    _subtasks_section(
+                        children,
+                        buckets=buckets,
+                        current_bucket_id=bid,
+                        today_str=today_str,
+                        use_cards=True,
+                    )
+                )
 
+            col_sub = f"WIP {len(raw_tasks)}/{wip_limit}" if wip_limit > 0 else f"{len(top)} task" + ("s" if len(top) != 1 else "")
             cols.append(
                 ui.Card(
                     title=f"{btitle} ({len(top)})",
-                    content=ui.Stack(children=bucket_body, gap=2),
+                    subtitle=col_sub,
+                    content=ui.Stack(children=bucket_body, direction="v", gap=2),
                 )
             )
 
@@ -513,13 +475,73 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
                 icon="CheckCircle2",
             )
 
+        return ui.Stack(children=cols, direction="h", gap=3, wrap=False, className="overflow-x-auto")
+
+    def _render_drag_bulk_columns() -> Any:
+        if not buckets:
+            return ui.Empty(message="No columns yet.", icon="Columns")
+
+        cols: list[Any] = []
+        for b in buckets:
+            btitle = b.get("title", "?")
+            bid = b.get("id")
+            wip_limit = int(b.get("limit") or 0)
+            raw_tasks = b.get("tasks") or []
+            top, children = split_top_and_children(raw_tasks, child_ids)
+
+            drop_target = ui.ListItem(
+                id=f"dropzone_{bid}",
+                title=f"Drop task → {btitle}",
+                icon="MoveDown",
+                droppable=True,
+                on_drop=ui.Call("move_to_bucket", bucket_id=bid),
+            )
+            bucket_body: list[Any] = [
+                _column_toolbar(bid, btitle, wip_limit, len(raw_tasks)),
+                ui.List(items=[drop_target]),
+            ]
+            if top:
+                bucket_body.append(ui.List(
+                    items=[build_compact_item(t, today_str=today_str) for t in top],
+                    searchable=len(top) > 5,
+                    selectable=True,
+                    bulk_actions=_bulk_task_actions(),
+                ))
+            elif not children:
+                bucket_body.append(ui.Empty(
+                    message="Drop a task here or click + Task.",
+                    icon="MoveDown",
+                ))
+            if children:
+                bucket_body.append(_subtasks_section(children, today_str=today_str, use_cards=False))
+
+            cols.append(
+                ui.Card(
+                    title=f"{btitle} ({len(top)})",
+                    subtitle="Drag tasks or select for bulk actions",
+                    content=ui.Stack(children=bucket_body, direction="v", gap=2),
+                )
+            )
+
         return ui.Stack(children=cols, direction="h", gap=2, wrap=False, className="overflow-x-auto")
 
+    top_all, _ = split_top_and_children(all_tasks, child_ids)
     board_tabs = ui.Tabs(
         tabs=[
-            {"id": "all", "label": f"All ({total_tasks})", "content": _render_columns_for_filter("all")},
-            {"id": "in_progress", "label": f"In Progress ({open_count})", "content": _render_columns_for_filter("in_progress")},
-            {"id": "urgent", "label": f"Urgent ({urgent_count})", "content": _render_columns_for_filter("urgent")},
+            {"id": "board", "label": f"Board ({total_tasks})", "content": _render_card_columns("all")},
+            {"id": "in_progress", "label": f"In Progress ({open_count})", "content": _render_card_columns("in_progress")},
+            {"id": "urgent", "label": f"Urgent ({urgent_count})", "content": _render_card_columns("urgent")},
+            {"id": "drag_bulk", "label": "Drag & Bulk", "content": _render_drag_bulk_columns()},
+            {
+                "id": "table",
+                "label": "Table",
+                "content": build_tasks_table(
+                    top_all,
+                    bucket_names=bucket_names,
+                    project_id=project_id,
+                    today_str=today_str,
+                ),
+            },
         ],
         default_tab=0,
     )
@@ -535,7 +557,7 @@ async def _render_project_board(ctx, imperal_id: str, project_id: int) -> Any:
         ),
         *stats_items,
         board_tabs,
-    ], gap=3)
+    ], direction="v", gap=3)
 
 
 # ─── Header action bar ─────────────────────────────────────────────────── #
@@ -550,10 +572,6 @@ def _header(
     icon: str = "Kanban",
 ) -> Any:
     label = title if count is None else f"{title} ({count})"
-
-    badges: list[dict[str, Any]] = []
-    if members:
-        badges.append({"label": f"{len(members)} member" + ("s" if len(members) != 1 else ""), "color": "blue"})
 
     actions: list[Any] = []
     if project_id is not None:
@@ -672,7 +690,7 @@ def _render_new_bucket_form(project_id: int) -> Any:
                 ],
             ),
         ),
-    ], gap=3)
+    ], direction="v", gap=3)
 
 
 def _render_edit_bucket_form(project_id: int, bucket_id: str, bucket_title: str) -> Any:
@@ -696,7 +714,7 @@ def _render_edit_bucket_form(project_id: int, bucket_id: str, bucket_title: str)
                 ],
             ),
         ),
-    ], gap=3)
+    ], direction="v", gap=3)
 
 
 def _render_confirm_delete_bucket(project_id: int, bucket_id: str, bucket_title: str) -> Any:
@@ -723,4 +741,4 @@ def _render_confirm_delete_bucket(project_id: int, bucket_id: str, bucket_title:
                 children=[],
             ),
         ),
-    ], gap=3)
+    ], direction="v", gap=3)

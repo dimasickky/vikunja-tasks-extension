@@ -1,4 +1,4 @@
-"""tasks · Task detail renderer (UIKit-Next, SDK 6.18.1 — called by panels_editor).
+"""tasks · Task detail renderer (deployer-safe DUI, called by panels_editor).
 
 Modes:
   - mode=new + project_id=N   → blank form to create task in project N
@@ -38,6 +38,35 @@ def _priority_badge(prio: int) -> Any | None:
         return None
     label, color = mapping[prio]
     return ui.Badge(label=label, color=color)
+
+
+def _priority_text(prio: int) -> str:
+    return {
+        0: "None",
+        1: "Low",
+        2: "Medium",
+        3: "High",
+        4: "Urgent",
+        5: "Critical",
+    }.get(prio, "None")
+
+
+async def _load_project_buckets(ctx, imperal_id: str, project_id: int) -> list[dict]:
+    """Fetch Kanban buckets for a project so the user can move tasks between columns."""
+    if not project_id:
+        return []
+    views_resp = await api_get(ctx, f"/v1/projects/{project_id}/views", {"imperal_id": imperal_id})
+    if not isinstance(views_resp, list):
+        return []
+    kanban = next((v for v in views_resp if v.get("view_kind") in {"kanban", 4}), None)
+    if not kanban or not kanban.get("id"):
+        return []
+    buckets_resp = await api_get(
+        ctx,
+        f"/v1/projects/{project_id}/views/{kanban['id']}/tasks",
+        {"imperal_id": imperal_id},
+    )
+    return buckets_resp if isinstance(buckets_resp, list) else []
 
 
 async def render_task_detail(
@@ -92,7 +121,10 @@ async def render_task_detail(
         if isinstance(fallback, list) and fallback:
             task.setdefault("related_tasks", {})["subtask"] = fallback
 
-    return _render_edit_form(task, comments, attachments, all_labels)
+    pid = task.get("project_id") or 0
+    buckets = await _load_project_buckets(ctx, imperal_id, pid)
+
+    return _render_edit_form(task, comments, attachments, all_labels, buckets=buckets)
 
 
 def _render_edit_form(
@@ -100,20 +132,51 @@ def _render_edit_form(
     comments: list[dict],
     attachments: list[dict] | None = None,
     all_labels: list[dict] | None = None,
+    buckets: list[dict] | None = None,
 ) -> Any:
     tid = task["id"]
     title = task.get("title") or "?"
     desc = task.get("description") or ""
     due = _iso_to_date(task.get("due_date"))
     prio = task.get("priority") or 0
-    done = task.get("done", False)
+    done = bool(task.get("done", False))
     project_id = task.get("project_id", 0)
+    current_bucket_id = task.get("bucket_id") or 0
+    pct = float(task.get("percent_done") or 0.0)
     assignees = task.get("assignees") or []
     labels = task.get("labels") or []
     attachments_list = attachments or []
+    buckets_list = buckets or []
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     is_overdue = bool(due and not done and due < today_str)
+
+    current_bucket_name = ""
+    for b in buckets_list:
+        if b.get("id") == current_bucket_id:
+            current_bucket_name = b.get("title") or f"Column #{current_bucket_id}"
+            break
+
+    # ── Top action bar (Back + Complete/Reopen + Actions/AI/Delete Menu) ──
+    more_items: list[dict[str, Any]] = [
+        {
+            "label": "AI: Break into subtasks",
+            "icon": "Sparkles",
+            "on_click": ui.Call("ai_breakdown_task", task_id=tid, count=5),
+        },
+        {
+            "label": "AI: Estimate duration",
+            "icon": "Clock",
+            "on_click": ui.Call("ai_estimate_duration", task_id=tid),
+        },
+        {"separator": True},
+        {
+            "label": "Delete task",
+            "icon": "Trash2",
+            "on_click": ui.Call("delete_task", task_id=tid),
+            "confirm": f"Delete task '{title}'? This cannot be undone.",
+        },
+    ]
 
     actions: list[Any] = [
         ui.BackButton(
@@ -144,12 +207,9 @@ def _render_edit_form(
             size="sm",
             on_click=ui.Call("uncomplete_task", task_id=tid),
         ))
-    actions.append(ui.Button(
-        "Delete",
-        icon="Trash2",
-        variant="destructive",
-        size="sm",
-        on_click=ui.Call("delete_task", task_id=tid),
+    actions.append(ui.Menu(
+        items=more_items,
+        trigger=ui.Button("More", icon="MoreHorizontal", variant="ghost", size="sm"),
     ))
 
     # ── Status & metadata pills bar ──────────────────────────────────
@@ -159,6 +219,8 @@ def _render_edit_form(
             color="green" if done else ("red" if is_overdue else "blue"),
         ),
     ]
+    if current_bucket_name:
+        meta_badges.append(ui.Badge(label=current_bucket_name, color="gray"))
     prio_badge = _priority_badge(prio)
     if prio_badge is not None:
         meta_badges.append(prio_badge)
@@ -171,6 +233,32 @@ def _render_edit_form(
         if lbl.get("title"):
             meta_badges.append(ui.Badge(label=lbl["title"], color="purple"))
 
+    # ── Quick summary KeyValue + Column switcher ─────────────────────
+    kv_items = [
+        {"key": "Task ID", "value": f"#{tid}"},
+        {"key": "Status", "value": "Completed" if done else ("Overdue" if is_overdue else "Open")},
+        {"key": "Column", "value": current_bucket_name or "—"},
+        {"key": "Priority", "value": _priority_text(prio)},
+        {"key": "Due Date", "value": due or "No due date"},
+        {"key": "Progress", "value": f"{int(round(pct * 100))}%"},
+    ]
+    summary_nodes: list[Any] = [ui.KeyValue(items=kv_items, columns=3)]
+    if buckets_list:
+        summary_nodes.extend([
+            ui.Divider(),
+            ui.Text("Move to column", variant="caption"),
+            ui.Select(
+                options=[
+                    {"value": str(b["id"]), "label": b.get("title", f"Column #{b['id']}")}
+                    for b in buckets_list if b.get("id") is not None
+                ],
+                value=str(current_bucket_id) if current_bucket_id else "",
+                placeholder="Select Kanban column…",
+                param_name="bucket_id",
+                on_change=ui.Call("move_to_bucket", task_id=tid, bucket_id="{{value}}"),
+            ),
+        ])
+
     # ── Core Details Form ────────────────────────────────────────────
     edit_form = ui.Form(
         action="update_task",
@@ -179,10 +267,16 @@ def _render_edit_form(
         children=[
             ui.Text("Title *", variant="caption"),
             ui.Input(placeholder="Task title", param_name="title"),
-            ui.Text("Due date (YYYY-MM-DD)", variant="caption"),
-            ui.Input(placeholder="YYYY-MM-DD", param_name="due_date"),
-            ui.Text("Priority", variant="caption"),
-            ui.Select(param_name="priority", options=_priority_options()),
+            ui.Grid([
+                ui.Stack([
+                    ui.Text("Due date (YYYY-MM-DD)", variant="caption"),
+                    ui.Input(placeholder="YYYY-MM-DD", param_name="due_date"),
+                ], direction="v", gap=1),
+                ui.Stack([
+                    ui.Text("Priority", variant="caption"),
+                    ui.Select(param_name="priority", value=str(prio), options=_priority_options()),
+                ], direction="v", gap=1),
+            ], columns=2, gap=2),
         ],
     )
 
@@ -216,44 +310,69 @@ def _render_edit_form(
     checklist_items_raw = _parse_checklist(desc)
     cl_done = sum(1 for i in checklist_items_raw if i["checked"])
     cl_total = len(checklist_items_raw)
-    checklist_nodes: list[Any] = []
+    cl_body: list[Any] = []
     if cl_total:
         cl_list_items = [
             ui.ListItem(
                 id=f"cl_{idx}",
                 title=("✓ " if item["checked"] else "") + item["text"],
                 icon="CheckCircle2" if item["checked"] else "Circle",
-                actions=[{
-                    "icon": "Check" if not item["checked"] else "RotateCcw",
-                    "label": "Mark done" if not item["checked"] else "Uncheck",
-                    "on_click": ui.Call(
-                        "toggle_checklist_item",
-                        task_id=tid,
-                        item_index=idx,
-                        checked=not item["checked"],
-                    ),
-                }],
+                actions=[
+                    {
+                        "icon": "Check" if not item["checked"] else "RotateCcw",
+                        "label": "Mark done" if not item["checked"] else "Uncheck",
+                        "on_click": ui.Call(
+                            "toggle_checklist_item",
+                            task_id=tid,
+                            item_index=idx,
+                            checked=not item["checked"],
+                        ),
+                    },
+                    {
+                        "icon": "Trash2",
+                        "label": "Delete",
+                        "on_click": ui.Call("delete_checklist_item", task_id=tid, item_index=idx),
+                        "confirm": f"Remove checklist item '{item['text']}'?",
+                    },
+                ],
             )
             for idx, item in enumerate(checklist_items_raw)
         ]
-        checklist_nodes = [ui.Card(
-            title=f"Checklist ({cl_done}/{cl_total})",
-            content=ui.Stack([
-                ui.Progress(
-                    value=int(cl_done / cl_total * 100),
-                    label=f"{cl_done}/{cl_total} done",
-                    color="green" if cl_done == cl_total else "blue",
-                    show_value=True,
-                ),
-                ui.List(items=cl_list_items),
-            ], gap=2),
-        )]
+        cl_body.extend([
+            ui.Progress(
+                value=int(round(cl_done / cl_total * 100)),
+                max=100,
+                label=f"{cl_done}/{cl_total} done",
+                color="green" if cl_done == cl_total else "blue",
+                show_value=True,
+            ),
+            ui.List(items=cl_list_items),
+        ])
+    else:
+        cl_body.append(ui.Text("No checklist items yet. Add one below.", variant="caption"))
+
+    cl_body.append(
+        ui.Form(
+            action="add_checklist_item",
+            submit_label="Add item",
+            defaults={"task_id": str(tid)},
+            children=[
+                ui.Text("New checklist item", variant="caption"),
+                ui.Input(placeholder="Checklist item…", param_name="text"),
+            ],
+        )
+    )
+    checklist_card = ui.Card(
+        title=f"Checklist ({cl_done}/{cl_total})" if cl_total else "Checklist",
+        content=ui.Stack(cl_body, direction="v", gap=2),
+    )
 
     overview_tab = ui.Stack([
+        ui.Card(title="Summary & Column", content=ui.Stack(summary_nodes, direction="v", gap=2)),
         ui.Card(title="Details", content=edit_form),
-        ui.Card(title="Description", content=ui.Stack(desc_content, gap=2)),
-        *checklist_nodes,
-    ], gap=3)
+        ui.Card(title="Description", content=ui.Stack(desc_content, direction="v", gap=2)),
+        checklist_card,
+    ], direction="v", gap=3)
 
     # ── Subtasks Tab ─────────────────────────────────────────────────
     related = task.get("related_tasks") or {}
@@ -295,7 +414,8 @@ def _render_edit_form(
     ]
     progress_nodes = (
         [ui.Progress(
-            value=int(done_ct / total * 100),
+            value=int(round(done_ct / total * 100)),
+            max=100,
             label=f"{done_ct}/{total} done",
             color="green" if done_ct == total else "blue",
             show_value=True,
@@ -307,7 +427,7 @@ def _render_edit_form(
         content=ui.Stack([
             *progress_nodes,
             ui.List(items=sub_items) if sub_items else ui.Empty(
-                message="No subtasks yet. Add one below to break down this task.",
+                message="No subtasks yet. Add one below or generate with AI.",
                 icon="ListChecks",
             ),
             ui.Form(
@@ -319,24 +439,38 @@ def _render_edit_form(
                     ui.Input(placeholder="Subtask title…", param_name="title"),
                 ],
             ),
-        ], gap=2),
+            ui.Divider(),
+            ui.Button(
+                "AI: Generate 5 subtasks",
+                icon="Sparkles",
+                variant="secondary",
+                size="sm",
+                on_click=ui.Call("ai_breakdown_task", task_id=tid, count=5),
+            ),
+        ], direction="v", gap=2),
     )
 
     # ── Comments Tab ─────────────────────────────────────────────────
-    comment_items = [
-        ui.ListItem(
+    comment_items = []
+    for i, c in enumerate(comments):
+        if not c.get("id"):
+            continue
+        author = c.get("author", {}).get("username", "?")
+        created = _iso_to_date(c.get("created"))
+        comment_items.append(ui.ListItem(
             id=f"comment_{c.get('id', i)}",
-            title=f"@{c.get('author', {}).get('username', '?')}",
+            title=f"@{author}",
             subtitle=c.get("comment", ""),
+            meta=created,
+            avatar=ui.Avatar(fallback=(author or "?")[:1].upper()),
             actions=[{
                 "icon": "Trash2",
                 "label": "Delete",
                 "on_click": ui.Call("delete_comment", task_id=tid, comment_id=c["id"]),
                 "confirm": "Delete this comment?",
             }],
-        )
-        for i, c in enumerate(comments) if c.get("id")
-    ]
+        ))
+
     comments_tab = ui.Card(
         title=f"Comments ({len(comments)})",
         content=ui.Stack([
@@ -350,7 +484,7 @@ def _render_edit_form(
                 defaults={"task_id": str(tid)},
                 children=[
                     ui.Text("Comment", variant="caption"),
-                    ui.Input(placeholder="Write a comment…", param_name="comment"),
+                    ui.TextArea(placeholder="Write a comment…", param_name="comment", rows=3),
                 ],
             ),
             ui.Divider(),
@@ -364,7 +498,7 @@ def _render_edit_form(
                 max_size_mb=20,
                 on_upload=ui.Call("upload_task_attachment", task_id=tid),
             ),
-        ], gap=2),
+        ], direction="v", gap=2),
     )
 
     # ── People, Labels & Files Tab ───────────────────────────────────
@@ -372,9 +506,9 @@ def _render_edit_form(
     labels_card = _labels_section(tid, labels, all_labels or [])
     attachments_card = _attachments_section(tid, attachments_list)
     meta_tab = ui.Stack([
-        ui.Stack([assignees_card, labels_card], direction="h", gap=3, wrap=True),
+        ui.Grid([assignees_card, labels_card], columns=2, gap=3),
         attachments_card,
-    ], gap=3)
+    ], direction="v", gap=3)
 
     meta_count = len(assignees) + len(labels) + len(attachments_list)
     detail_tabs = ui.Tabs(
@@ -390,13 +524,13 @@ def _render_edit_form(
     return ui.Stack([
         _header_bar(
             title,
-            subtitle=f"Task #{tid}",
+            subtitle=f"Task #{tid}" + (f" · {current_bucket_name}" if current_bucket_name else ""),
             icon="CheckCircle2" if done else ("AlertTriangle" if is_overdue else "Circle"),
             actions=actions,
         ),
         ui.Stack(meta_badges, direction="h", gap=1, wrap=True),
         detail_tabs,
-    ], gap=3)
+    ], direction="v", gap=3)
 
 
 def _assignees_section(tid: int, assignees: list[dict]) -> Any:
@@ -428,13 +562,12 @@ def _assignees_section(tid: int, assignees: list[dict]) -> Any:
                 param_name="assignee_query",
                 on_submit=ui.Call("assign_task", task_id=tid, assignee_query="{{value}}"),
             ),
-        ], gap=2),
+        ], direction="v", gap=2),
     )
 
 
 def _labels_section(tid: int, labels: list[dict], all_labels: list[dict]) -> Any:
-    """Label attach/detach card. Detach is a direct button per chip; attach is a
-    Select of every label on the instance that isn't already on this task."""
+    """Label attach/detach/create card."""
     items = [
         ui.ListItem(
             id=f"label_{l.get('id')}",
@@ -454,21 +587,39 @@ def _labels_section(tid: int, labels: list[dict], all_labels: list[dict]) -> Any
     available = [l for l in all_labels if l.get("id") not in attached_ids]
     footer: list[Any] = []
     if available:
-        footer.append(ui.Text("Add label", variant="caption"))
+        footer.append(ui.Text("Attach existing label", variant="caption"))
         footer.append(ui.Select(
             options=[{"value": str(l["id"]), "label": l.get("title", "?")} for l in available],
-            placeholder="Attach a label…",
+            placeholder="Select a label…",
             param_name="label_id",
             on_change=ui.Call("add_label", task_id=tid, label_id="{{value}}"),
         ))
-    elif not items:
-        footer.append(ui.Text("No labels exist yet — create one via chat (create_label).", variant="caption"))
+
+    footer.append(
+        ui.Section(
+            title="Create new label",
+            collapsible=True,
+            children=[
+                ui.Form(
+                    action="create_label",
+                    submit_label="Create label",
+                    defaults={},
+                    children=[
+                        ui.Text("Label name *", variant="caption"),
+                        ui.Input(placeholder="e.g. bug, urgent", param_name="title"),
+                        ui.Text("Hex color (optional)", variant="caption"),
+                        ui.Input(placeholder="e.g. ff5500", param_name="hex_color"),
+                    ],
+                )
+            ],
+        )
+    )
     return ui.Card(
         title=f"Labels ({len(items)})",
         content=ui.Stack([
-            ui.List(items=items) if items else ui.Text("No labels.", variant="caption"),
+            ui.List(items=items) if items else ui.Text("No labels attached.", variant="caption"),
             *footer,
-        ], gap=2),
+        ], direction="v", gap=2),
     )
 
 
@@ -517,5 +668,5 @@ def _attachments_section(tid: int, attachments: list[dict]) -> Any:
                 max_size_mb=20,
                 on_upload=ui.Call("upload_task_attachment", task_id=tid),
             ),
-        ], gap=2),
+        ], direction="v", gap=2),
     )

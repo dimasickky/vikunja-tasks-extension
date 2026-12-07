@@ -3,7 +3,7 @@
 import asyncio
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, AliasChoices
+from pydantic import BaseModel, ConfigDict, Field, AliasChoices, field_validator
 
 from imperal_sdk.chat import ActionResult
 
@@ -106,7 +106,17 @@ class DetachLabelParams(BaseModel):
 
 class SetDueDateParams(BaseModel):
     task_id: int = Field(..., description="Integer task ID. Never UUID.")
-    due_date: str = Field(..., description="ISO 8601 UTC string, e.g. '2026-04-25T12:00:00Z'.")
+    due_date: str = Field(..., description="ISO 8601 UTC string, e.g. '2026-04-25T12:00:00Z' or 'YYYY-MM-DD'.")
+
+    @field_validator("due_date", mode="before")
+    @classmethod
+    def _normalize_due_date(cls, v):
+        if isinstance(v, str):
+            s = v.strip()
+            if len(s) == 10 and s[4] == "-" and s[7] == "-" and s.replace("-", "").isdigit():
+                return f"{s}T23:59:59Z"
+            return s
+        return v
 
 
 class SetPriorityParams(BaseModel):
@@ -129,7 +139,7 @@ class MoveToBucketParams(BaseModel):
     task_id: int = Field(
         ...,
         description="Integer task ID. Never UUID.",
-        validation_alias=AliasChoices("task_id", "id"),
+        validation_alias=AliasChoices("task_id", "id", "item_id", "source_id"),
     )
     bucket_id: Optional[int] = Field(
         None,
@@ -143,6 +153,25 @@ class MoveToBucketParams(BaseModel):
         None,
         description="Project name — needed to resolve bucket_name to bucket_id.",
     )
+
+    @field_validator("task_id", "bucket_id", mode="before")
+    @classmethod
+    def _coerce_id(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, str):
+            s = v.strip()
+            if not s:
+                return None
+            for prefix in ("task_", "sub_", "bucket_"):
+                if s.startswith(prefix):
+                    s = s[len(prefix):]
+                    break
+            try:
+                return int(s)
+            except ValueError:
+                return v
+        return v
 
 
 # ─── Impl ─────────────────────────────────────────────────────────────────── #

@@ -1,5 +1,24 @@
 # Changelog
 
+## v3.49.0 — 2026-12-07 — Interactive Kanban Cards, Multi-View Board & Full Contract Hardening
+
+### Added
+- **Interactive Kanban Cards & Multi-View Board (`_board_cards.py`, `panels_editor.py`)**:
+  - Built rich interactive `ui.Card` Kanban cards (`build_kanban_card`) with title, `#id`/due/subtasks/checklist subtitle, status/priority/label badges, live `ui.Progress` bar, assignee `ui.Avatar` strip, quick Done/Reopen toggle, and `ui.Menu` (Open details, Move → Column, Quick Priority, Delete with inline confirmation) — strictly on deployer-safe DUI props.
+  - Upgraded project board to 5 tabs: **Board** (interactive cards), **In Progress**, **Urgent**, **Drag & Bulk** (draggable `ui.ListItem` + dropzones + Complete/Reopen/Delete bulk actions), and **Table** (sortable `ui.DataTable` with row click routing directly into task details).
+  - Upgraded Smart Views (`Today`, `Upcoming`, `Overdue`) with 3 tabs (`Cards`, `List & Bulk`, `Table`).
+- **Enhanced Task Detail & Create Form (`panels_task.py`, `_task_create_form.py`)**:
+  - Added `ui.KeyValue` overview summary, direct Kanban column switcher (`move_to_bucket`), full inline checklist management (`add_checklist_item`, `toggle_checklist_item`, `delete_checklist_item`), inline label creation (`create_label`), AI quick actions (`ai_breakdown_task`, `ai_estimate_duration`), `ui.Menu` with inline delete confirmation, assignee field on create form, and 2-column `ui.Grid` form layouts.
+
+### Fixed
+- **Form, Bulk & Drag-and-Drop Parameter Coercion (`handlers_crud.py`, `handlers_organize.py`, `handlers_structure.py`, `handlers_attachments.py`)**:
+  - Added safe empty-string / date (`YYYY-MM-DD` → ISO UTC) / integer / float / hex-color coercion across `CreateTaskParams`, `UpdateTaskParams`, `SetDueDateParams`, `CreateBucketParams`, `RenameBucketParams`, and `CreateLabelParams`.
+  - Fixed `MoveToBucketParams`, `DeleteTasksParams`, `CompleteTasksParams`, and `DeleteTaskAttachmentsParams` to accept `ids` / `source_id` / `item_id` aliases and strip UI prefixes (`task_`, `sub_`, `bucket_`, `attachment_`).
+- **Live Panel Refresh & Checklist Parsing (`handlers_collab.py`, `panels.py`, `panels_editor.py`, `_task_checklist.py`)**:
+  - Added `refresh_panels: ["sidebar", "editor"]` to `update_comment` and `delete_comment`.
+  - Expanded `on_event:` subscriptions on sidebar and board panels so every bulk/comment/attachment/label/bucket event updates the UI immediately.
+  - Hardened `_ChecklistParser` and `_toggle_checklist_item` to support both `<div>` and `<p>` TipTap `taskItem` markup and arbitrary attribute ordering.
+
 ## v3.48.0 — 2026-12-07 — SDK 6.18.1 Alignment, Structured `needs_human` Auth & UIKit-Next Panel Redesign
 
 ### Added

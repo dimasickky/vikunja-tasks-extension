@@ -11,7 +11,7 @@ class _ChecklistParser(HTMLParser):
     def __init__(self):
         super().__init__()
         self._in_item = False
-        self._in_div = False
+        self._in_label = False
         self._current_checked = False
         self._current_text: list[str] = []
         self.items: list[dict] = []
@@ -20,10 +20,11 @@ class _ChecklistParser(HTMLParser):
         attrs_d = dict(attrs)
         if tag == "li" and attrs_d.get("data-type") == "taskItem":
             self._in_item = True
+            self._in_label = False
             self._current_checked = attrs_d.get("data-checked") == "true"
             self._current_text = []
-        elif tag == "div" and self._in_item:
-            self._in_div = True
+        elif tag == "label" and self._in_item:
+            self._in_label = True
 
     def handle_endtag(self, tag):
         if tag == "li" and self._in_item:
@@ -31,12 +32,12 @@ class _ChecklistParser(HTMLParser):
             if text:
                 self.items.append({"checked": self._current_checked, "text": text})
             self._in_item = False
-            self._in_div = False
-        elif tag == "div":
-            self._in_div = False
+            self._in_label = False
+        elif tag == "label" and self._in_item:
+            self._in_label = False
 
     def handle_data(self, data):
-        if self._in_div:
+        if self._in_item and not self._in_label:
             self._current_text.append(data)
 
 
@@ -51,13 +52,23 @@ def _parse_checklist(html: str) -> list[dict]:
 
 def _toggle_checklist_item(html: str, index: int, checked: bool) -> str:
     """Return description HTML with item at `index` toggled to `checked`."""
-    pattern = r'(<li data-type="taskItem" data-checked=")(?:true|false)(")'
-    items_found = list(re.finditer(pattern, html))
-    if index >= len(items_found):
+    li_pattern = r'<li\b[^>]*data-type=["\']taskItem["\'][^>]*>'
+    items_found = list(re.finditer(li_pattern, html))
+    if index < 0 or index >= len(items_found):
         return html
     m = items_found[index]
+    tag = m.group(0)
     new_val = "true" if checked else "false"
-    return html[:m.start()] + m.group(1) + new_val + m.group(2) + html[m.end():]
+    if re.search(r'data-checked=["\'](?:true|false)["\']', tag):
+        new_tag = re.sub(
+            r'(data-checked=["\'])(?:true|false)(["\'])',
+            rf'\g<1>{new_val}\g<2>',
+            tag,
+            count=1,
+        )
+    else:
+        new_tag = tag[:-1] + f' data-checked="{new_val}">'
+    return html[:m.start()] + new_tag + html[m.end():]
 
 
 def _add_checklist_item(html: str, text: str, checked: bool = False) -> str:

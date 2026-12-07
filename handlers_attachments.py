@@ -19,7 +19,7 @@ import asyncio
 import logging
 from typing import List
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from imperal_sdk.chat import ActionResult
 
@@ -246,8 +246,29 @@ class DeleteTaskAttachmentsParams(BaseModel):
 
     task_id: int = Field(..., description="Integer task ID. Never UUID.")
     attachment_ids: List[int] = Field(
-        ..., description="List of integer attachment IDs to delete — from list_task_attachments.",
+        ...,
+        description="List of integer attachment IDs to delete — from list_task_attachments.",
+        validation_alias=AliasChoices("attachment_ids", "ids", "message_ids"),
     )
+
+    @field_validator("attachment_ids", mode="before")
+    @classmethod
+    def _coerce_attachment_ids(cls, v):
+        if not isinstance(v, list):
+            return v
+        cleaned = []
+        for item in v:
+            if isinstance(item, str):
+                s = item.strip()
+                if s.startswith("attachment_"):
+                    s = s[len("attachment_"):]
+                try:
+                    cleaned.append(int(s))
+                except ValueError:
+                    cleaned.append(item)
+            else:
+                cleaned.append(item)
+        return cleaned
 
 
 @chat.function(

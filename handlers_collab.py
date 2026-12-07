@@ -247,7 +247,11 @@ async def update_comment(ctx, params: UpdateCommentParams) -> ActionResult:
 
     return ActionResult.success(
         summary=f"Comment #{params.comment_id} on task #{params.task_id} updated.",
-        data={"comment_id": params.comment_id, "task_id": params.task_id},
+        data={
+            "comment_id": params.comment_id,
+            "task_id": params.task_id,
+            "refresh_panels": ["editor"],
+        },
     )
 
 
@@ -276,7 +280,11 @@ async def delete_comment(ctx, params: DeleteCommentParams) -> ActionResult:
 
     return ActionResult.success(
         summary=f"Comment #{params.comment_id} deleted from task #{params.task_id}.",
-        data={"comment_id": params.comment_id, "task_id": params.task_id},
+        data={
+            "comment_id": params.comment_id,
+            "task_id": params.task_id,
+            "refresh_panels": ["editor"],
+        },
     )
 
 

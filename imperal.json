@@ -2,7 +2,7 @@
   "manifest_schema_version": 3,
   "sdk_version": "6.18.1",
   "app_id": "tasks",
-  "version": "3.48.0",
+  "version": "3.49.0",
   "name": "Vikunja Tasks Connector",
   "description": "Kanban task manager connecting to your own Vikunja instance — create, assign, filter tasks and manage projects and labels.",
   "icon": "icon.svg",
@@ -357,7 +357,7 @@
               }
             ],
             "default": null,
-            "description": "ISO 8601 due date (e.g. 2026-04-25T12:00:00Z).",
+            "description": "ISO 8601 due date (e.g. 2026-04-25T12:00:00Z or YYYY-MM-DD).",
             "title": "Due Date"
           },
           "priority": {
@@ -5555,7 +5555,7 @@
             "type": "integer"
           },
           "due_date": {
-            "description": "ISO 8601 UTC string, e.g. '2026-04-25T12:00:00Z'.",
+            "description": "ISO 8601 UTC string, e.g. '2026-04-25T12:00:00Z' or 'YYYY-MM-DD'.",
             "title": "Due Date",
             "type": "string"
           }
@@ -11111,7 +11111,7 @@
       "title": "Tasks",
       "tree": {},
       "icon": "Kanban",
-      "refresh": "on_event:tasks.connection.created,tasks.connection.deleted,tasks.task.created,tasks.task.updated,tasks.task.completed,tasks.task.uncompleted,tasks.task.deleted,tasks.project.created,tasks.project.updated,tasks.project.archived,tasks.project.deleted",
+      "refresh": "on_event:tasks.connection.created,tasks.connection.deleted,tasks.task.created,tasks.task.updated,tasks.task.completed,tasks.task.uncompleted,tasks.task.deleted,tasks.tasks.deleted,tasks.tasks.completed,tasks.tasks.reopened,tasks.task.notifications_enabled,tasks.task.notifications_disabled,tasks.project.created,tasks.project.updated,tasks.project.archived,tasks.project.deleted,tasks.projects.deleted",
       "center_overlay": false,
       "stale_while_revalidate": true,
       "cache_ttl": 60,
@@ -11125,7 +11125,7 @@
       "title": "Board",
       "tree": {},
       "icon": "Kanban",
-      "refresh": "on_event:tasks.task.created,tasks.task.updated,tasks.task.completed,tasks.task.uncompleted,tasks.task.deleted,tasks.task.moved,tasks.task.bucket_changed,tasks.task.due_changed,tasks.task.priority_changed,tasks.task.commented,tasks.task.mentioned,tasks.task.labeled,tasks.task.unlabeled,tasks.task.assigned,tasks.task.unassigned,tasks.project.created,tasks.project.updated,tasks.project.archived,tasks.project.deleted",
+      "refresh": "on_event:tasks.connection.created,tasks.connection.deleted,tasks.task.created,tasks.task.updated,tasks.task.completed,tasks.task.uncompleted,tasks.task.deleted,tasks.tasks.deleted,tasks.tasks.completed,tasks.tasks.reopened,tasks.task.moved,tasks.task.bucket_changed,tasks.tasks.bucket_changed,tasks.task.due_changed,tasks.task.priority_changed,tasks.task.commented,tasks.task.mentioned,tasks.task.comment_updated,tasks.task.comment_deleted,tasks.task.comments_added,tasks.task.comments_deleted,tasks.task.labeled,tasks.task.unlabeled,tasks.label.created,tasks.label.deleted,tasks.task.assigned,tasks.task.unassigned,tasks.task.attachment_uploaded,tasks.task.attachment_deleted,tasks.task.attachments_deleted,tasks.project.created,tasks.project.updated,tasks.project.archived,tasks.project.deleted,tasks.projects.deleted",
       "center_overlay": false,
       "stale_while_revalidate": true,
       "cache_ttl": 60

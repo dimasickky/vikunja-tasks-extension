@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from imperal_sdk.chat import ActionResult
 
@@ -83,6 +83,14 @@ class CreateLabelParams(BaseModel):
     title: str = Field(..., min_length=1, max_length=250)
     description: str = ""
     hex_color: Optional[str] = None
+
+    @field_validator("hex_color", mode="before")
+    @classmethod
+    def _empty_hex_to_none(cls, v):
+        if isinstance(v, str):
+            s = v.strip().lstrip("#")
+            return s or None
+        return v
 
 
 class DeleteLabelParams(BaseModel):
@@ -623,6 +631,18 @@ class CreateBucketParams(BaseModel):
     title: str = Field(..., min_length=1, max_length=250, description="Column name.")
     limit: Optional[int] = Field(None, ge=0, description="WIP limit (0 = no limit). Omit for unlimited.")
 
+    @field_validator("limit", mode="before")
+    @classmethod
+    def _coerce_limit(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if isinstance(v, str):
+            try:
+                return int(v.strip())
+            except ValueError:
+                return v
+        return v
+
 
 class DeleteBucketParams(BaseModel):
     project_id: int = Field(..., description="Integer project ID.")
@@ -725,6 +745,18 @@ class RenameBucketParams(BaseModel):
     bucket_id: int = Field(..., description="Integer bucket ID from list_project_buckets.")
     title: str = Field(..., min_length=1, max_length=250, description="New bucket name.")
     limit: Optional[int] = Field(None, ge=0, description="WIP limit (0 = no limit). Omit to keep existing.")
+
+    @field_validator("limit", mode="before")
+    @classmethod
+    def _coerce_limit(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if isinstance(v, str):
+            try:
+                return int(v.strip())
+            except ValueError:
+                return v
+        return v
 
 
 @chat.function(

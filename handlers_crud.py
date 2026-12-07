@@ -8,6 +8,7 @@ from imperal_sdk.chat import ActionResult
 
 import asyncio
 import logging
+import re
 
 from app import api_get, api_post, api_delete, chat, imperal_id_of, is_no_connection_error, resolve_project_id
 from _task_checklist import (
@@ -54,6 +55,38 @@ log = logging.getLogger("tasks")
 _BULK_CONCURRENCY = 8
 
 
+_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _normalize_optional_date(v):
+    """Accept YYYY-MM-DD from UI forms (convert to ISO UTC) and treat empty string as None."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        s = v.strip()
+        if not s:
+            return None
+        if _DATE_ONLY_RE.match(s):
+            return f"{s}T23:59:59Z"
+        return s
+    return v
+
+
+def _coerce_optional_int(v):
+    """Treat empty string from UI forms as None and coerce numeric strings to int."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        s = v.strip()
+        if not s:
+            return None
+        try:
+            return int(s)
+        except ValueError:
+            return v
+    return v
+
+
 class CreateTaskParams(BaseModel):
     project_id: Optional[int] = Field(None, description="Project (board) ID. Pass project_name instead if unknown.")
     project_name: Optional[str] = Field(
@@ -62,7 +95,7 @@ class CreateTaskParams(BaseModel):
     )
     title: str = Field(..., min_length=1, max_length=250, description="Task title.")
     description: str = Field("", description="Optional description, markdown.")
-    due_date: Optional[str] = Field(None, description="ISO 8601 due date (e.g. 2026-04-25T12:00:00Z).")
+    due_date: Optional[str] = Field(None, description="ISO 8601 due date (e.g. 2026-04-25T12:00:00Z or YYYY-MM-DD).")
     priority: Optional[int] = Field(None, ge=0, le=5, description="0=none, 1=low, 2=medium, 3=high, 4=urgent, 5=critical.")
     bucket_id: Optional[int] = Field(None, description="Integer bucket ID. Use bucket_name instead if unknown.")
     bucket_name: Optional[str] = Field(None, description="Bucket/column name (e.g. 'To-Do', 'Social Media'). Auto-resolved to bucket_id. Use this instead of bucket_id when you know the name.")
@@ -74,17 +107,15 @@ class CreateTaskParams(BaseModel):
         ),
     )
 
-    @field_validator("priority", mode="before")
+    @field_validator("due_date", mode="before")
     @classmethod
-    def coerce_priority(cls, v):
-        if v is None:
-            return None
-        if isinstance(v, str):
-            try:
-                return int(v)
-            except (ValueError, TypeError):
-                return v
-        return v
+    def _norm_due(cls, v):
+        return _normalize_optional_date(v)
+
+    @field_validator("priority", "bucket_id", "project_id", mode="before")
+    @classmethod
+    def coerce_ints(cls, v):
+        return _coerce_optional_int(v)
 
 
 class UpdateTaskParams(BaseModel):
@@ -96,21 +127,31 @@ class UpdateTaskParams(BaseModel):
     end_date: Optional[str] = None
     priority: Optional[int] = Field(None, ge=0, le=5)
     percent_done: Optional[float] = Field(None, ge=0.0, le=1.0)
-
-    @field_validator("priority", mode="before")
-    @classmethod
-    def coerce_priority(cls, v):
-        if v is None:
-            return None
-        if isinstance(v, str):
-            try:
-                return int(v)
-            except (ValueError, TypeError):
-                return v
-        return v
     bucket_id: Optional[int] = None
     project_id: Optional[int] = Field(None, description="Move to another project.")
     hex_color: Optional[str] = None
+
+    @field_validator("due_date", "start_date", "end_date", mode="before")
+    @classmethod
+    def _norm_dates(cls, v):
+        return _normalize_optional_date(v)
+
+    @field_validator("priority", "bucket_id", "project_id", mode="before")
+    @classmethod
+    def coerce_ints(cls, v):
+        return _coerce_optional_int(v)
+
+    @field_validator("percent_done", mode="before")
+    @classmethod
+    def _coerce_pct(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if isinstance(v, str):
+            try:
+                return float(v.strip())
+            except ValueError:
+                return v
+        return v
 
 
 class CompleteTaskParams(BaseModel):
@@ -597,6 +638,29 @@ async def delete_task(ctx, params: DeleteTaskParams) -> ActionResult:
     return await _delete_task_impl(ctx, params)
 
 
+def _strip_task_id_list(v):
+    """Coerce UI bulk-selection IDs (e.g. ['12', 'sub_15']) to list[int]."""
+    if v is None:
+        return None
+    if isinstance(v, list):
+        out = []
+        for item in v:
+            if isinstance(item, str):
+                s = item.strip()
+                for prefix in ("task_", "sub_"):
+                    if s.startswith(prefix):
+                        s = s[len(prefix):]
+                        break
+                try:
+                    out.append(int(s))
+                except ValueError:
+                    out.append(item)
+            else:
+                out.append(item)
+        return out
+    return v
+
+
 class DeleteTasksParams(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -605,6 +669,11 @@ class DeleteTasksParams(BaseModel):
         description="List of integer task IDs to delete. Use this if you already have the IDs.",
         validation_alias=AliasChoices("task_ids", "message_ids", "ids"),
     )
+
+    @field_validator("task_ids", mode="before")
+    @classmethod
+    def _coerce_task_ids(cls, v):
+        return _strip_task_id_list(v)
     task_titles: Optional[List[str]] = Field(
         None,
         description="List of task titles to find and delete (e.g. ['Buy milk', 'Fix login bug']). Auto-resolved to task IDs.",
@@ -705,6 +774,11 @@ class CompleteTasksParams(BaseModel):
         description="List of integer task IDs to complete. Use this if you already have the IDs.",
         validation_alias=AliasChoices("task_ids", "message_ids", "ids"),
     )
+
+    @field_validator("task_ids", mode="before")
+    @classmethod
+    def _coerce_task_ids(cls, v):
+        return _strip_task_id_list(v)
     task_titles: Optional[List[str]] = Field(
         None,
         description="List of task titles to find and complete (e.g. ['Buy milk', 'Fix login bug']). Auto-resolved to task IDs.",

@@ -112,27 +112,37 @@ async def render_create_form(ctx, project_id: str, bucket_id: str = "") -> Any:
                     for b in buckets_resp
                 ]
 
-    form_children: list[Any] = [
-        ui.Text("Task title *", variant="caption"),
-        ui.Input(placeholder="What needs to be done?", param_name="title"),
-        ui.Text("Due date (YYYY-MM-DD)", variant="caption"),
-        ui.Input(placeholder="YYYY-MM-DD (optional)", param_name="due_date"),
-        ui.Text("Priority", variant="caption"),
-        ui.Select(param_name="priority", value="0", options=_priority_options()),
+    row_fields: list[Any] = [
+        ui.Stack([
+            ui.Text("Due date (YYYY-MM-DD)", variant="caption"),
+            ui.Input(placeholder="YYYY-MM-DD (optional)", param_name="due_date"),
+        ], direction="v", gap=1),
+        ui.Stack([
+            ui.Text("Priority", variant="caption"),
+            ui.Select(param_name="priority", value="0", options=_priority_options()),
+        ], direction="v", gap=1),
     ]
     if bucket_options:
-        form_children.extend([
+        row_fields.append(ui.Stack([
             ui.Text("Column", variant="caption"),
             ui.Select(
                 param_name="bucket_id",
                 value=str(bucket_id) if bucket_id else "",
                 options=bucket_options,
             ),
-        ])
-    form_children.extend([
+        ], direction="v", gap=1))
+    row_fields.append(ui.Stack([
+        ui.Text("Assignee", variant="caption"),
+        ui.Input(placeholder="Name or email (optional)", param_name="assignee"),
+    ], direction="v", gap=1))
+
+    form_children: list[Any] = [
+        ui.Text("Task title *", variant="caption"),
+        ui.Input(placeholder="What needs to be done?", param_name="title"),
+        ui.Grid(row_fields, columns=2, gap=2),
         ui.Text("Description", variant="caption"),
         ui.TextArea(placeholder="Optional notes or markdown…", param_name="description", rows=4),
-    ])
+    ]
 
     defaults: dict = {"project_id": pid, "priority": "0"}
     if bucket_id:

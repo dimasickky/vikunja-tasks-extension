@@ -2,7 +2,7 @@
   "manifest_schema_version": 3,
   "sdk_version": "6.18.1",
   "app_id": "tasks",
-  "version": "3.49.0",
+  "version": "3.50.0",
   "name": "Vikunja Tasks Connector",
   "description": "Kanban task manager connecting to your own Vikunja instance — create, assign, filter tasks and manage projects and labels.",
   "icon": "icon.svg",
@@ -2000,6 +2000,65 @@
       },
       "return_schema": {
         "$defs": {
+          "AttachmentItem": {
+            "properties": {
+              "attachment_id": {
+                "title": "Attachment Id",
+                "type": "integer"
+              },
+              "task_id": {
+                "title": "Task Id",
+                "type": "integer"
+              },
+              "filename": {
+                "title": "Filename",
+                "type": "string"
+              },
+              "size": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Size"
+              },
+              "mime": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Mime"
+              },
+              "created": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Created"
+              }
+            },
+            "required": [
+              "attachment_id",
+              "task_id",
+              "filename"
+            ],
+            "title": "AttachmentItem",
+            "type": "object"
+          },
           "Ref": {
             "description": "Lightweight reference to another entity (parent/related/list-item/cross-app).\n\nCarries ``title`` so the kernel can render/resolve without a second lookup.",
             "properties": {
@@ -2443,6 +2502,14 @@
               "$ref": "#/$defs/TaskLabelItem"
             },
             "title": "Labels",
+            "type": "array"
+          },
+          "attachments": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/AttachmentItem"
+            },
+            "title": "Attachments",
             "type": "array"
           }
         },
@@ -10517,7 +10584,7 @@
     },
     {
       "name": "upload_task_attachment",
-      "description": "Attach a file (photo, PDF, doc) to a task. Vikunja stores the file itself (max 20MB). Use when the user wants to attach/upload a photo or file to a task.",
+      "description": "Attach a file (Markdown spec, code, JSON, diff, log, photo, PDF) to a task. Vikunja stores the file itself (max 20MB). Agents can pass task_id + filename + content (UTF-8 text) or content_base64 directly without needing the panel UI; panel FileUpload payloads via 'files' are also supported.",
       "action_type": "write",
       "chain_callable": true,
       "effects": [
@@ -10533,8 +10600,60 @@
           },
           "files": {
             "default": null,
-            "description": "FileUpload payload (list[dict] with data_base64/name/content_type)",
+            "description": "Panel FileUpload payload (list[dict] with data_base64/name/content_type). Agents can omit this and pass filename + content (UTF-8 text) or content_base64 directly.",
             "title": "Files"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Filename when attaching directly from chat/agent (e.g. 'handoff.md', 'patch.diff', 'spec.json').",
+            "title": "Filename"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "UTF-8 text content of the file (Markdown, code, JSON, YAML, diff, logs) to attach directly.",
+            "title": "Content"
+          },
+          "content_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Base64-encoded file bytes (optional alternative to 'content' for binary files).",
+            "title": "Content Base64"
+          },
+          "content_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional MIME type (auto-detected from filename when omitted).",
+            "title": "Content Type"
           }
         },
         "required": [
@@ -10570,6 +10689,18 @@
                 ],
                 "default": null,
                 "title": "Size"
+              },
+              "mime": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Mime"
               },
               "created": {
                 "anyOf": [
@@ -10629,7 +10760,7 @@
     },
     {
       "name": "list_task_attachments",
-      "description": "List all attachments (files/photos) on a task.",
+      "description": "List all attachments (files/photos) on a task with their integer attachment_id, filename, size, and MIME type.",
       "action_type": "read",
       "chain_callable": true,
       "effects": [],
@@ -10676,6 +10807,18 @@
                 "default": null,
                 "title": "Size"
               },
+              "mime": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Mime"
+              },
               "created": {
                 "anyOf": [
                   {
@@ -10721,6 +10864,187 @@
           "attachments"
         ],
         "title": "ListTaskAttachmentsResult",
+        "type": "object"
+      },
+      "event": "",
+      "background": false,
+      "long_running": false,
+      "scopes": [],
+      "owner_chat_tool": "tool_tasks_chat"
+    },
+    {
+      "name": "read_task_attachment",
+      "description": "Read/download the content of a file attached to a task. Pass task_id plus either attachment_id or filename (newest match used if duplicated). Returns UTF-8 text (Markdown, code, JSON, YAML, diff, logs) with offset/limit pagination so another agent or user can read instructions and files directly from the task.",
+      "action_type": "read",
+      "chain_callable": true,
+      "effects": [],
+      "id_projection": "task_id",
+      "params_schema": {
+        "properties": {
+          "task_id": {
+            "description": "Integer task ID. Never UUID.",
+            "title": "Task Id",
+            "type": "integer"
+          },
+          "attachment_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Integer attachment ID from list_task_attachments or get_task. Optional if filename is given.",
+            "title": "Attachment Id"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Attachment filename to look up and read (e.g. 'handoff.md'). Uses the newest match if duplicated.",
+            "title": "Filename"
+          },
+          "offset": {
+            "default": 0,
+            "description": "Character offset to start reading from (for paginating large text files).",
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "limit": {
+            "default": 32000,
+            "description": "Maximum characters to return per call (default 32000, max 100000).",
+            "maximum": 100000,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "title": "ReadTaskAttachmentParams",
+        "type": "object"
+      },
+      "return_schema": {
+        "properties": {
+          "task_id": {
+            "title": "Task Id",
+            "type": "integer"
+          },
+          "attachment_id": {
+            "title": "Attachment Id",
+            "type": "integer"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Size"
+          },
+          "is_text": {
+            "default": true,
+            "title": "Is Text",
+            "type": "boolean"
+          },
+          "encoding": {
+            "default": "utf-8",
+            "title": "Encoding",
+            "type": "string"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Content"
+          },
+          "content_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Content Base64"
+          },
+          "offset": {
+            "default": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "returned_chars": {
+            "default": 0,
+            "title": "Returned Chars",
+            "type": "integer"
+          },
+          "total_chars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Total Chars"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Next Offset"
+          }
+        },
+        "required": [
+          "task_id",
+          "attachment_id",
+          "filename",
+          "content_type"
+        ],
+        "title": "ReadTaskAttachmentResult",
         "type": "object"
       },
       "event": "",
@@ -11063,7 +11387,6 @@
   "signals": [],
   "schedules": [],
   "required_scopes": [],
-  "icon_size_bytes": 7673,
   "webhooks": [
     {
       "path": "/vikunja_events",
@@ -11130,6 +11453,5 @@
       "stale_while_revalidate": true,
       "cache_ttl": 60
     }
-  ],
-  "category": "productivity"
+  ]
 }

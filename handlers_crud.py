@@ -35,6 +35,7 @@ from models_return import (
     SubtaskItem,
     TaskAssignee,
     TaskLabelItem,
+    AttachmentItem,
     vikunja_priority,
     vikunja_date,
 )
@@ -1201,6 +1202,33 @@ async def get_task(ctx, params: GetTaskParams) -> ActionResult:
         return ActionResult.error(_bridge_error_msg(resp, "Couldn't fetch task"), code=TASKS_BRIDGE_ERROR)
 
     t = resp
+    raw_attachments = t.get("attachments")
+    if not isinstance(raw_attachments, list):
+        try:
+            att_resp = await api_get(ctx, f"/v1/tasks/{params.task_id}/attachments", {"imperal_id": imperal_id})
+            raw_attachments = att_resp if isinstance(att_resp, list) else []
+        except Exception:
+            raw_attachments = []
+
+    attachments: list[AttachmentItem] = []
+    for a in raw_attachments:
+        if not isinstance(a, dict):
+            continue
+        file_info = a.get("file") if isinstance(a.get("file"), dict) else {}
+        att_id = a.get("attachment_id") if a.get("attachment_id") is not None else a.get("id")
+        if att_id is None:
+            continue
+        attachments.append(
+            AttachmentItem(
+                attachment_id=att_id,
+                task_id=a.get("task_id") if a.get("task_id") is not None else params.task_id,
+                filename=a.get("filename") or file_info.get("name") or "",
+                size=a.get("size") if a.get("size") is not None else file_info.get("size"),
+                mime=a.get("mime") or file_info.get("mime") or None,
+                created=a.get("created"),
+            )
+        )
+
     entity = TaskEntity(
         id=t.get("id"),
         title=t.get("title", "") or f"Task #{params.task_id}",
@@ -1225,9 +1253,16 @@ async def get_task(ctx, params: GetTaskParams) -> ActionResult:
             TaskLabelItem(label_id=l.get("id"), title=l.get("title", ""), hex_color=l.get("hex_color"))
             for l in (t.get("labels") or [])
         ],
+        attachments=attachments,
     )
     status = "done" if entity.is_done else "open"
+    att_note = ""
+    if attachments:
+        names = ", ".join(f"{a.filename} (ID: {a.attachment_id})" for a in attachments[:5])
+        if len(attachments) > 5:
+            names += f" +{len(attachments) - 5} more"
+        att_note = f" · {len(attachments)} attachment(s): {names}"
     return ActionResult.success(
-        summary=f"Task '{entity.title}' (id={entity.id}) — {status}",
+        summary=f"Task '{entity.title}' (id={entity.id}) — {status}{att_note}",
         data=entity,
     )

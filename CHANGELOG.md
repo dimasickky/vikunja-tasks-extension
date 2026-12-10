@@ -1,5 +1,20 @@
 # Changelog
 
+## v3.50.0 — 2026-12-10 — Agent File Handoff: Direct Attachment Upload, `read_task_attachment` & Panel Fix
+
+### Added
+- **Read Task Attachments (`read_task_attachment` in `handlers_attachments.py`, `api_get_raw` in `app.py`, `ReadTaskAttachmentResult` in `models_return.py`)**:
+  - Added `read_task_attachment(task_id, attachment_id|filename, offset, limit)` so agents and users can read Markdown specs, code, JSON, YAML, diffs, and logs directly from Vikunja tasks with character pagination (`truncated`, `next_offset`) and an interactive panel preview/download view (`ui.Code` + `ui.Open` data URI).
+  - Handles parsed JSON responses, raw bytes (UTF-8 or inline base64 up to 256KB), and safely detects binary files without returning garbled text.
+- **Direct Agent Attachment Upload (`upload_task_attachment` in `handlers_attachments.py`)**:
+  - Extended `UploadTaskAttachmentParams` to accept `filename` + `content` (UTF-8 text) or `content_base64` (plus optional `content_type` with MIME auto-detection), alongside full backward compatibility with panel `ui.FileUpload` payloads.
+- **Attachments in `get_task` (`handlers_crud.py`, `models_return.py`)**:
+  - Added `attachments: List[AttachmentItem]` (with `mime`) to `TaskEntity` so `get_task` surfaces attached files immediately in both structured data and summary.
+
+### Fixed
+- **Panel Attachment Rendering (`panels_task.py`)**:
+  - Fixed `_attachments_section` to normalize raw Vikunja attachment objects (`{id, file: {name, size}}`) in addition to pre-normalized dicts, and added an **Open / Read** action button calling `read_task_attachment`.
+
 ## v3.49.0 — 2026-12-07 — Interactive Kanban Cards, Multi-View Board & Full Contract Hardening
 
 ### Added

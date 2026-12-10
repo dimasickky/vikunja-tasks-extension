@@ -624,8 +624,11 @@ def _labels_section(tid: int, labels: list[dict], all_labels: list[dict]) -> Any
 
 
 def _attachments_section(tid: int, attachments: list[dict]) -> Any:
-    """Upload/list/delete card — thin panel wrapper over upload_task_attachment/
-    list_task_attachments/delete_task_attachment."""
+    """Upload/list/read/delete card — thin panel wrapper over upload_task_attachment/
+    list_task_attachments/read_task_attachment/delete_task_attachment.
+
+    Accepts both raw Vikunja attachment dicts ({id, file: {name, size}}) and
+    pre-normalised dicts ({attachment_id, filename, size})."""
     def _fmt_size(n) -> str:
         if not isinstance(n, (int, float)) or n <= 0:
             return ""
@@ -635,21 +638,37 @@ def _attachments_section(tid: int, attachments: list[dict]) -> Any:
             n /= 1024
         return f"{n:.0f}TB"
 
-    items = [
-        ui.ListItem(
-            id=f"attachment_{a.get('attachment_id')}",
-            title=a.get("filename", "file"),
-            subtitle=_fmt_size(a.get("size")),
-            icon="Paperclip",
-            actions=[{
-                "icon": "Trash2",
-                "label": "Delete",
-                "on_click": ui.Call("delete_task_attachment", task_id=tid, attachment_id=a.get("attachment_id")),
-                "confirm": f"Delete attachment '{a.get('filename', 'file')}'?",
-            }],
+    items = []
+    for a in attachments:
+        if not isinstance(a, dict):
+            continue
+        file_info = a.get("file") if isinstance(a.get("file"), dict) else {}
+        att_id = a.get("attachment_id") if a.get("attachment_id") is not None else a.get("id")
+        if att_id is None:
+            continue
+        fname = a.get("filename") or file_info.get("name") or "file"
+        size = a.get("size") if a.get("size") is not None else file_info.get("size")
+        items.append(
+            ui.ListItem(
+                id=f"attachment_{att_id}",
+                title=fname,
+                subtitle=_fmt_size(size),
+                icon="Paperclip",
+                actions=[
+                    {
+                        "icon": "Eye",
+                        "label": "Open / Read",
+                        "on_click": ui.Call("read_task_attachment", task_id=tid, attachment_id=att_id),
+                    },
+                    {
+                        "icon": "Trash2",
+                        "label": "Delete",
+                        "on_click": ui.Call("delete_task_attachment", task_id=tid, attachment_id=att_id),
+                        "confirm": f"Delete attachment '{fname}'?",
+                    },
+                ],
+            )
         )
-        for a in attachments if a.get("attachment_id")
-    ]
     return ui.Card(
         title=f"Attachments ({len(items)})",
         content=ui.Stack([

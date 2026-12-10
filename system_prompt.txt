@@ -85,8 +85,20 @@ NEVER invent a label_id.
 
 ### Get task details
 Use `get_task(task_id=N)` to read full task state: title, description,
-done, due date, priority, assignees, labels. Use this before updating
+done, due date, priority, assignees, labels, attachments, and project. Use this before updating
 when you need to verify the current state.
+
+### Attachments (file handoff between agents & users)
+- Attach a text/Markdown/code/JSON/diff file directly:
+  `upload_task_attachment(task_id=N, filename="handoff.md", content="...")`
+  (or `content_base64="..."` for binary files; panel FileUpload `files=[...]` also works).
+- List files on a task: `list_task_attachments(task_id=N)` (also returned inside `get_task`).
+- Read a file attached to a task:
+  `read_task_attachment(task_id=N, attachment_id=M)` or
+  `read_task_attachment(task_id=N, filename="handoff.md")`.
+  If the result has `truncated=true`, pass `offset=next_offset` to read the next page.
+- Delete attachment(s): `delete_task_attachment(task_id=N, attachment_id=M)` or
+  `delete_task_attachments(task_id=N, attachment_ids=[...])`.
 
 ### Project lookup (REQUIRED)
 When the user refers to a project by name: call `list_projects()` first

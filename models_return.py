@@ -39,6 +39,15 @@ class TaskLabelItem(BaseModel):
     hex_color: Optional[str] = None
 
 
+class AttachmentItem(BaseModel):
+    attachment_id: int
+    task_id: int
+    filename: str
+    size: Optional[int] = None
+    mime: Optional[str] = None
+    created: Optional[str] = None
+
+
 def vikunja_assignees(raw) -> List[TaskAssignee]:
     """Vikunja task `assignees` array → typed list. Empty list when absent."""
     return [
@@ -66,6 +75,7 @@ class TaskEntity(sdl.Entity, sdl.Completable, sdl.Prioritized, sdl.Schedulable, 
     is_favorite: bool = False
     assignees: List[TaskAssignee] = []
     labels: List[TaskLabelItem] = []
+    attachments: List[AttachmentItem] = []
 
 
 class ProjectEntity(sdl.Entity, sdl.Progress, sdl.Timestamped):
@@ -559,14 +569,6 @@ class AiProjectSummaryResult(BaseModel):
 
 # ─── handlers_attachments ──────────────────────────────────────────────────── #
 
-class AttachmentItem(BaseModel):
-    attachment_id: int
-    task_id: int
-    filename: str
-    size: Optional[int] = None
-    created: Optional[str] = None
-
-
 class UploadTaskAttachmentResult(BaseModel):
     task_id: int
     uploaded: List[AttachmentItem]
@@ -577,6 +579,23 @@ class ListTaskAttachmentsResult(BaseModel):
     task_id: int
     count: int
     attachments: List[AttachmentItem]
+
+
+class ReadTaskAttachmentResult(BaseModel):
+    task_id: int
+    attachment_id: int
+    filename: str
+    content_type: str
+    size: Optional[int] = None
+    is_text: bool = True
+    encoding: str = "utf-8"
+    content: Optional[str] = None
+    content_base64: Optional[str] = None
+    offset: int = 0
+    returned_chars: int = 0
+    total_chars: Optional[int] = None
+    truncated: bool = False
+    next_offset: Optional[int] = None
 
 
 class DeleteTaskAttachmentResult(BaseModel):

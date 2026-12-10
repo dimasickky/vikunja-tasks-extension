@@ -124,6 +124,34 @@ async def api_upload(ctx, path: str, params: dict, filename: str, data: bytes, c
     return body if isinstance(body, dict) else {}
 
 
+async def api_get_raw(ctx, path: str, params: dict | None = None) -> dict:
+    """GET raw/text file response from bridge (used for attachment downloads).
+
+    Returns {"status": "ok", "body": ..., "content_type": ..., "filename": ...}
+    on 2xx, or the standard _extract_error(r) dict on failure. Preserves raw
+    bytes/str/parsed JSON body so handlers can handle text, JSON, and binary
+    payloads cleanly across imperal-sdk versions.
+    """
+    r = await ctx.http.get(f"{_bridge_url()}{path}", params=params or {}, headers=await _auth_headers(ctx))
+    if not r.ok:
+        return _extract_error(r)
+
+    raw_headers = getattr(r, "headers", None) or {}
+    headers_lower = {str(k).lower(): str(v) for k, v in raw_headers.items()}
+    content_type = headers_lower.get("content-type", "application/octet-stream")
+    disposition = headers_lower.get("content-disposition", "")
+    filename = ""
+    if "filename=" in disposition:
+        filename = disposition.split("filename=", 1)[1].strip().strip('"; ')
+
+    return {
+        "status": "ok",
+        "body": r.body,
+        "content_type": content_type,
+        "filename": filename,
+    }
+
+
 def is_no_connection_error(resp: dict) -> bool:
     """True only for the bridge's own "no working Vikunja connection" signal.
 
@@ -207,7 +235,7 @@ async def resolve_project_id(ctx, imperal_id: str, project_name: str) -> int | N
 
 ext = Extension(
     "tasks",
-    version="3.49.0",
+    version="3.50.0",
     capabilities=["tasks:read", "tasks:write"],
     display_name="Vikunja Tasks Connector",
     description=(
